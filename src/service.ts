@@ -2,12 +2,13 @@ import crypto from "node:crypto";
 import { ASSISTANTS } from "./assistants.js";
 import { reviewLinkTemplate } from "./clean.js";
 import { exportFilename, responsesCsv } from "./export.js";
-import { makeQueries, type DB } from "./db.js";
+import { makeQueries, type DB, type ResponseRow } from "./db.js";
 import { notFound, RelayError } from "./errors.js";
 import {
   cleanText,
   isChoice,
   isNumeric,
+  LEAD_STATUSES,
   LIMITS,
   normalizeForm,
   RANGES,
@@ -15,6 +16,7 @@ import {
   type Answers,
   type Field,
   type FormSettings,
+  type LeadStatus,
   type RawAnswers,
 } from "./schema.js";
 
@@ -127,8 +129,29 @@ export function parseSince(value: string): number {
 const now = () => Math.floor(Date.now() / 1000);
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
+/** A valid lead status, or a 400 naming the choices. */
+function leadStatus(value: string): LeadStatus {
+  const v = value.trim().toLowerCase();
+  if ((LEAD_STATUSES as readonly string[]).includes(v)) return v as LeadStatus;
+  throw new RelayError(400, `status must be one of: ${LEAD_STATUSES.join(", ")}.`);
+}
+
+/** The lead part of a response: status ("new" until set), when it last changed, and the creator's note. */
+const leadFields = (r: { status: string | null; status_at: number | null; note: string | null }) => ({
+  status: (r.status ?? "new") as LeadStatus,
+  status_changed_at: r.status_at == null ? null : iso(Number(r.status_at)),
+  note: r.note ?? null,
+});
+
 export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {}) {
   const q = makeQueries(db);
+
+  /** Leads per status, every status listed (0 when none). */
+  async function statusCounts(formId: string): Promise<Record<LeadStatus, number>> {
+    const out = Object.fromEntries(LEAD_STATUSES.map((st) => [st, 0])) as Record<LeadStatus, number>;
+    for (const r of await q.statusCounts(formId)) if (r.status in out) out[r.status as LeadStatus] = Number(r.n);
+    return out;
+  }
   const host = new URL(baseUrl).host;
   const monthlyLimit = hosting.monthlyResponses ?? 250;
 
@@ -213,6 +236,9 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
     }
     if (before.max_responses !== after.max_responses) {
       out.push(after.max_responses ? `Limited the form to ${after.max_responses} responses.` : "Removed the response limit.");
+    }
+    if (Boolean(before.lead_form) !== Boolean(after.lead_form)) {
+      out.push(after.lead_form ? "Made this a lead form: responses now have a status and a note." : "This is no longer a lead form. Saved statuses and notes are kept.");
     }
     return out;
   }
@@ -341,6 +367,7 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
           id: f.id,
           title: f.title,
           status: effectiveStatus(f.status, f.settings, Number(f.response_count)),
+          ...(f.settings && JSON.parse(f.settings).lead_form && { lead_form: true }),
           response_count: Number(f.response_count),
           new_responses: Number(f.new_count),
           created_at: iso(Number(f.created_at)),
@@ -379,15 +406,24 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
      * it reaches back to what was already seen. `since` never moves it, so asking "what came in since
      * Monday?" in one assistant does not hide anything from another.
      */
-    async getResponses(id: string, opts: { limit?: number; cursor?: string | null; onlyNew?: boolean; since?: string | null } = {}, owner: string = OPERATOR) {
+    async getResponses(
+      id: string,
+      opts: { limit?: number; cursor?: string | null; onlyNew?: boolean; since?: string | null; status?: string | null } = {},
+      owner: string = OPERATOR,
+    ) {
       const form = await requireForm(id, owner);
       const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 20) || 20, 1), 50);
       if (opts.onlyNew && opts.since) throw new RelayError(400, "Use only_new or since, not both.");
       const since = opts.since ? parseSince(opts.since) : null;
-      const shape = (r: { id: string; submitted_at: number; answers: string; source: string | null }) => ({
+      const lead = Boolean(form.settings.lead_form);
+      const status = opts.status ? leadStatus(opts.status) : null;
+      if (status && !lead) throw new RelayError(400, "Only lead forms have a status. Turn on lead_form with update_form first.");
+      if (status && opts.onlyNew) throw new RelayError(400, "Use only_new or status, not both.");
+      const shape = (r: ResponseRow) => ({
         id: r.id,
         submitted_at: iso(Number(r.submitted_at)),
         source: r.source ?? null,
+        ...(lead && leadFields(r)),
         answers: JSON.parse(r.answers) as Answers,
       });
 
@@ -411,10 +447,10 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
         if (!/^\d{1,15}$/.test(opts.cursor)) throw new RelayError(400, "The cursor is not valid.");
         before = Number(opts.cursor);
       }
-      const rows = await q.pageResponses(id, before, limit + 1, since ?? 0);
+      const rows = await q.pageResponses(id, before, limit + 1, since ?? 0, status);
       const page = rows.slice(0, limit);
       const more = rows.length > limit;
-      if (page.length && since === null) {
+      if (page.length && since === null && status === null) {
         // Count the page as seen only if it covers every unseen response below its newest one.
         const lastSeen = await q.lastSeen(id);
         if (!more || Number(page[page.length - 1]!.seq) <= lastSeen) await q.markSeen(id, Number(page[0]!.seq));
@@ -424,6 +460,7 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
         title: form.title,
         total: Number((await q.stats(id)).n),
         ...(since !== null && { since: iso(since), total_since: await q.countSince(id, since) }),
+        ...(status && { status }),
         order: "newest first",
         responses: page.map(shape),
         next_cursor: more ? String(page[page.length - 1]!.seq) : null,
@@ -480,7 +517,12 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
         first_response_at: iso(s.first == null ? null : Number(s.first)),
         last_response_at: iso(s.last == null ? null : Number(s.last)),
         // Which link each response came through. source null = the plain link, without ?src=.
-        by_source: (await q.sourceCounts(id)).map((r) => ({ source: r.source ?? null, responses: Number(r.n) })),
+        by_source: (await q.sourceCounts(id)).map((r) => ({
+          source: r.source ?? null,
+          responses: Number(r.n),
+          ...(form.settings.lead_form && { won: Number(r.won ?? 0) }),
+        })),
+        ...(form.settings.lead_form && { by_status: await statusCounts(id) }),
         questions,
       };
     },
@@ -565,13 +607,40 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
     /** Every response as CSV, oldest first. Without an owner (a signed download link), the signature is the permission. */
     async exportResponses(id: string, owner?: string) {
       const form = await requireForm(id, owner);
+      const lead = Boolean(form.settings.lead_form);
       const rows = (await q.allResponses(id)).map((r) => ({
         id: r.id,
         submitted_at: iso(Number(r.submitted_at)),
         source: r.source ?? null,
+        ...(lead && { status: r.status ?? "new", note: r.note }),
         answers: JSON.parse(r.answers) as Answers,
       }));
-      return { filename: exportFilename(form.title), count: rows.length, csv: responsesCsv(form.fields, rows) };
+      return { filename: exportFilename(form.title), count: rows.length, csv: responsesCsv(form.fields, rows, { lead }) };
+    },
+
+    /**
+     * Set where a lead stands (new, replied, won or lost) and/or its note, on a lead form.
+     * An empty note clears it. Leaving status out keeps it, and so does leaving the note out.
+     */
+    async updateLead(id: string, responseId: string, change: { status?: string | null; note?: string | null }, owner: string = OPERATOR) {
+      const form = await requireForm(id, owner);
+      if (!form.settings.lead_form) {
+        throw new RelayError(409, "This form isn't a lead form, so its responses have no status. Turn on lead_form with update_form first.");
+      }
+      const status = change.status != null && change.status !== "" ? leadStatus(change.status) : undefined;
+      const note = change.note == null ? undefined : clip(cleanText(change.note, { multiline: true }), LIMITS.maxNote) || null;
+      if (status === undefined && note === undefined) throw new RelayError(400, "Send a status (new, replied, won or lost), a note, or both.");
+      const before = await q.getResponse(id, responseId);
+      if (!before) throw new RelayError(404, "No response with that id on this form. Use the id from get_responses.");
+      await q.setLead(id, responseId, { ...(status !== undefined && { status: status === "new" ? null : status }), ...(note !== undefined && { note }) }, now());
+      const after = (await q.getResponse(id, responseId))!;
+      return {
+        form_id: form.id,
+        response_id: responseId,
+        previous_status: (before.status ?? "new") as LeadStatus,
+        ...leadFields(after),
+        by_status: await statusCounts(id),
+      };
     },
 
     async closeForm(id: string, owner: string = OPERATOR) {

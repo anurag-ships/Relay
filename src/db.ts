@@ -25,7 +25,10 @@ const SCHEMA = [
     form_id      TEXT NOT NULL REFERENCES forms(id) ON DELETE CASCADE,
     answers      TEXT NOT NULL,             -- JSON object keyed by field id
     submitted_at INTEGER NOT NULL,          -- unix seconds
-    source       TEXT                       -- label of the link it came through (?src=), or null
+    source       TEXT,                      -- label of the link it came through (?src=), or null
+    status       TEXT,                      -- lead forms: replied, won or lost; null means new
+    status_at    INTEGER,                   -- unix seconds of the last status change
+    note         TEXT                       -- lead forms: the creator's short note
   )`,
   `CREATE INDEX IF NOT EXISTS responses_by_form ON responses (form_id)`,
   // The newest response (by rowid) the creator has been shown, per form. Powers "new since last check".
@@ -94,6 +97,9 @@ export interface ResponseRow {
   answers: string;
   submitted_at: number;
   source: string | null;
+  status: string | null;
+  status_at: number | null;
+  note: string | null;
 }
 
 export function makeQueries(db: DB) {
@@ -116,8 +122,9 @@ export function makeQueries(db: DB) {
         });
       }
       const responseCols = (await db.execute("PRAGMA table_info(responses)")).rows.map((r) => String(r.name));
-      if (!responseCols.includes("source")) {
-        await db.execute("ALTER TABLE responses ADD COLUMN source TEXT").catch((e: Error) => {
+      for (const [col, type] of [["source", "TEXT"], ["status", "TEXT"], ["status_at", "INTEGER"], ["note", "TEXT"]] as const) {
+        if (responseCols.includes(col)) continue;
+        await db.execute(`ALTER TABLE responses ADD COLUMN ${col} ${type}`).catch((e: Error) => {
           if (!/duplicate column/i.test(e.message)) throw e;
         });
       }
@@ -203,20 +210,42 @@ export function makeQueries(db: DB) {
     insertResponse: (id: string, formId: string, answers: string, at: number, source: string | null = null) =>
       run(`INSERT INTO responses (id, form_id, answers, submitted_at, source) VALUES (?, ?, ?, ?, ?)`, [id, formId, answers, at, source]),
 
-    /** Responses per source label, most first. A null source means the plain link. */
+    /** Responses (and won leads) per source label, most first. A null source means the plain link. */
     sourceCounts: (formId: string) =>
-      all<{ source: string | null; n: number }>(
-        `SELECT source, COUNT(*) AS n FROM responses WHERE form_id = ? GROUP BY source ORDER BY n DESC, source`,
+      all<{ source: string | null; n: number; won: number }>(
+        `SELECT source, COUNT(*) AS n, SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) AS won
+           FROM responses WHERE form_id = ? GROUP BY source ORDER BY n DESC, source`,
         [formId],
       ),
 
+    /** Leads per status; a null status counts as new. */
+    statusCounts: (formId: string) =>
+      all<{ status: string; n: number }>(
+        `SELECT COALESCE(status, 'new') AS status, COUNT(*) AS n FROM responses WHERE form_id = ? GROUP BY COALESCE(status, 'new')`,
+        [formId],
+      ),
+
+    /** Set a lead's status (null = new) and, when given, its note (null clears it). Returns rows changed. */
+    setLead: (formId: string, responseId: string, change: { status?: string | null; note?: string | null }, at: number) => {
+      const sets: string[] = [];
+      const args: (string | number | null)[] = [];
+      if (change.status !== undefined) sets.push("status = ?", "status_at = ?"), args.push(change.status, at);
+      if (change.note !== undefined) sets.push("note = ?"), args.push(change.note);
+      return run(`UPDATE responses SET ${sets.join(", ")} WHERE id = ? AND form_id = ?`, [...args, responseId, formId]);
+    },
+
+    getResponse: (formId: string, responseId: string) =>
+      one<ResponseRow>(`SELECT rowid AS seq, id, answers, submitted_at, source, status, status_at, note FROM responses WHERE id = ? AND form_id = ?`, [responseId, formId]),
+
     // Newest first. The cursor is the rowid of the last item on the previous page.
     // `since` (unix seconds) keeps only responses submitted at or after that moment.
-    pageResponses: (formId: string, before: number, limit: number, since = 0) =>
+    // `status` keeps only leads with that status ("new" includes those never set).
+    pageResponses: (formId: string, before: number, limit: number, since = 0, status: string | null = null) =>
       all<ResponseRow>(
-        `SELECT rowid AS seq, id, answers, submitted_at, source FROM responses
-          WHERE form_id = ? AND rowid < ? AND submitted_at >= ? ORDER BY rowid DESC LIMIT ?`,
-        [formId, before, since, limit],
+        `SELECT rowid AS seq, id, answers, submitted_at, source, status, status_at, note FROM responses
+          WHERE form_id = ? AND rowid < ? AND submitted_at >= ? AND (? IS NULL OR COALESCE(status, 'new') = ?)
+          ORDER BY rowid DESC LIMIT ?`,
+        [formId, before, since, status, status, limit],
       ),
 
     countSince: async (formId: string, since: number) =>
@@ -224,7 +253,7 @@ export function makeQueries(db: DB) {
 
     // Oldest first, for exports.
     allResponses: (formId: string) =>
-      all<ResponseRow>(`SELECT rowid AS seq, id, answers, submitted_at, source FROM responses WHERE form_id = ? ORDER BY rowid ASC`, [formId]),
+      all<ResponseRow>(`SELECT rowid AS seq, id, answers, submitted_at, source, status, status_at, note FROM responses WHERE form_id = ? ORDER BY rowid ASC`, [formId]),
 
     allAnswers: async (formId: string) =>
       (await all<{ answers: string }>(`SELECT answers FROM responses WHERE form_id = ? ORDER BY rowid DESC`, [formId])).map(
@@ -254,7 +283,7 @@ export function makeQueries(db: DB) {
     // Oldest first, so a page of new responses can be marked seen without skipping any.
     responsesAfter: (formId: string, after: number, limit: number) =>
       all<ResponseRow>(
-        `SELECT rowid AS seq, id, answers, submitted_at, source FROM responses
+        `SELECT rowid AS seq, id, answers, submitted_at, source, status, status_at, note FROM responses
           WHERE form_id = ? AND rowid > ? ORDER BY rowid ASC LIMIT ?`,
         [formId, after, limit],
       ),

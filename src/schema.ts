@@ -35,6 +35,8 @@ export const LIMITS = {
   maxTitle: 200,
   maxDescription: 2000,
   maxIntro: 300,
+  /** A lead's note, written by the creator. */
+  maxNote: 500,
   /** Longest accepted answer per field type, in characters. */
   answer: {
     short_text: 500,
@@ -79,7 +81,13 @@ export interface FormSettings {
   brand?: { accent?: string; logo_url?: string };
   /** Sites allowed to show this form in an <iframe>, as https origins. Empty means no embedding. */
   embed_origins?: string[];
+  /** Enquiries from potential clients: each response gets a status (new, replied, won, lost) and a note. */
+  lead_form?: true;
 }
+
+/** Where a lead stands. A response on a lead form with no status yet is "new". */
+export const LEAD_STATUSES = ["new", "replied", "won", "lost"] as const;
+export type LeadStatus = (typeof LEAD_STATUSES)[number];
 
 export interface FormDefinition {
   title: string;
@@ -189,6 +197,10 @@ export const CreateFormInput = z.object({
     .max(10)
     .optional()
     .describe("Optional: websites allowed to embed this form in an iframe, e.g. ['https://example.com']. get_form then returns embed_code to paste."),
+  lead_form: z
+    .boolean()
+    .optional()
+    .describe("true for enquiries from potential clients. Each response then has a status (new, replied, won, lost) and a note, set with update_lead."),
 });
 export type CreateFormInput = z.input<typeof CreateFormInput>;
 
@@ -320,6 +332,7 @@ export function normalizeForm(input: unknown, opts: { reservedIds?: Iterable<str
     }
     if (origins.length) settings.embed_origins = origins;
   }
+  if (parsed.data.lead_form) settings.lead_form = true;
 
   if (problems.length) throw new RelayError(422, "The form definition is not valid.", problems);
   return { title, description: description || null, fields, settings };

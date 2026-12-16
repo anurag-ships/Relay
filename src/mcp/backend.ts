@@ -11,7 +11,8 @@ export interface Backend {
   listForms(): Result<"listForms">;
   getForm(id: string, share: ShareOptions): Result<"getForm">;
   updateForm(id: string, input: unknown): Result<"updateForm">;
-  getResponses(id: string, opts: { limit?: number; cursor?: string; onlyNew?: boolean; since?: string }): Result<"getResponses">;
+  getResponses(id: string, opts: { limit?: number; cursor?: string; onlyNew?: boolean; since?: string; status?: string }): Result<"getResponses">;
+  updateLead(id: string, responseId: string, change: { status?: string; note?: string }): Result<"updateLead">;
   summarize(id: string): Result<"summarize">;
   closeForm(id: string): Result<"closeForm">;
   exportLink(id: string): Promise<{ url: string; expires_at: string; filename: string; response_count: number }>;
@@ -26,6 +27,7 @@ export function localBackend(relay: Relay, ownerKey?: string, owner: string = OP
     getForm: (id, share) => relay.getForm(id, share, owner),
     updateForm: (id, input) => relay.updateForm(id, input, owner),
     getResponses: (id, opts) => relay.getResponses(id, opts, owner),
+    updateLead: (id, responseId, change) => relay.updateLead(id, responseId, change, owner),
     summarize: (id) => relay.summarize(id, owner),
     closeForm: (id) => relay.closeForm(id, owner),
     exportLink: async (id) => {
@@ -73,8 +75,9 @@ export function httpBackend(baseUrl: string, ownerKey: string): Backend {
     listForms: () => call("GET", "/api/forms"),
     getForm: (id, share) => call("GET", `/api/forms/${enc(id)}${qs({ channel: share.channel, intro: share.intro, source: share.source })}`),
     updateForm: (id, input) => call("PUT", `/api/forms/${enc(id)}`, input),
-    getResponses: (id, { limit, cursor, onlyNew, since }) =>
-      call("GET", `/api/forms/${enc(id)}/responses${qs({ limit, cursor, only_new: onlyNew ? 1 : undefined, since })}`),
+    getResponses: (id, { limit, cursor, onlyNew, since, status }) =>
+      call("GET", `/api/forms/${enc(id)}/responses${qs({ limit, cursor, only_new: onlyNew ? 1 : undefined, since, status })}`),
+    updateLead: (id, responseId, change) => call("PATCH", `/api/forms/${enc(id)}/responses/${enc(responseId)}`, change),
     summarize: (id) => call("GET", `/api/forms/${enc(id)}/summary`),
     closeForm: (id) => call("POST", `/api/forms/${enc(id)}/close`),
     exportLink: (id) => call("POST", `/api/forms/${enc(id)}/export-link`),

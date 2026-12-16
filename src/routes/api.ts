@@ -100,8 +100,21 @@ export function apiRoutes({ relay, config }: Deps) {
         cursor: c.req.query("cursor") ?? null,
         onlyNew: onlyNew === "1" || onlyNew === "true",
         since: c.req.query("since") || null,
+        status: c.req.query("status") || null,
       }, c.get("account")),
     );
+  });
+
+  // Lead forms: set a response's status (new, replied, won, lost) and/or note.
+  r.patch("/api/forms/:id/responses/:responseId", async (c) => {
+    let body: { status?: unknown; note?: unknown };
+    try {
+      body = await c.req.json();
+    } catch {
+      throw new RelayError(400, "Send { status, note } as a JSON body.");
+    }
+    const text = (v: unknown) => (typeof v === "string" ? v : v === null ? "" : undefined);
+    return c.json(await relay.updateLead(c.req.param("id"), c.req.param("responseId"), { status: text(body.status), note: text(body.note) }, c.get("account")));
   });
 
   r.get("/api/forms/:id/responses.csv", async (c) => {

@@ -1,0 +1,163 @@
+import { describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { localBackend } from "../src/mcp/backend.js";
+import { createMcpServer } from "../src/mcp/tools.js";
+import { openDb } from "../src/db.js";
+import { createRelay } from "../src/service.js";
+import { auth, form, KEY, setup } from "./helpers.js";
+
+const enquiry = {
+  title: "Project enquiry",
+  lead_form: true,
+  fields: [
+    { id: "name", type: "short_text", label: "Your name", required: true },
+    { id: "need", type: "long_text", label: "What do you need?", required: true },
+  ],
+};
+
+async function withLeadForm(def: object = enquiry) {
+  const ctx = setup();
+  const res = await ctx.app.request("/api/forms", { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify(def) });
+  const { id } = (await res.json()) as { id: string };
+  const submit = (name: string, src = "") => ctx.app.request(`/f/${id}/submit`, form({ name, need: "A website", _src: src }));
+  const read = async (qs = "") =>
+    (await (await ctx.app.request(`/api/forms/${id}/responses${qs}`, { headers: auth })).json()) as {
+      responses: { id: string; status?: string; note?: string | null; status_changed_at?: string | null; answers: { name: string } }[];
+    };
+  const patch = (rid: string, body: unknown) =>
+    ctx.app.request(`/api/forms/${id}/responses/${rid}`, { method: "PATCH", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return { ...ctx, id, submit, read, patch };
+}
+
+const idOf = (r: { responses: { id: string; answers: { name: string } }[] }, name: string) => r.responses.find((x) => x.answers.name === name)!.id;
+
+describe("lead forms", () => {
+  it("gives each response a status, starting at new, and only on lead forms", async () => {
+    const { submit, read } = await withLeadForm();
+    await submit("Priya");
+    const [r] = (await read()).responses;
+    expect(r).toMatchObject({ status: "new", note: null, status_changed_at: null });
+
+    const plain = await withLeadForm({ ...enquiry, lead_form: undefined });
+    await plain.submit("Sam");
+    expect((await plain.read()).responses[0]).not.toHaveProperty("status");
+  });
+
+  it("sets status and note, and reports the previous status and the counts", async () => {
+    const { submit, read, patch } = await withLeadForm();
+    await submit("Priya");
+    await submit("Rahul");
+    const rid = idOf(await read(), "Priya");
+
+    const res = await patch(rid, { status: "replied", note: "  Sent a quote‮ for ₹40k " });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ previous_status: "new", status: "replied", note: "Sent a quote for ₹40k", by_status: { new: 1, replied: 1, won: 0, lost: 0 } });
+    expect(typeof body.status_changed_at).toBe("string");
+
+    // Note only: the status stays.
+    expect(await (await patch(rid, { note: "Call on Friday" })).json()).toMatchObject({ status: "replied", note: "Call on Friday" });
+    // Status only: the note stays. An empty note clears it.
+    expect(await (await patch(rid, { status: "won" })).json()).toMatchObject({ previous_status: "replied", status: "won", note: "Call on Friday" });
+    expect(await (await patch(rid, { note: "" })).json()).toMatchObject({ status: "won", note: null });
+    // Back to new.
+    expect(await (await patch(rid, { status: "NEW" })).json()).toMatchObject({ status: "new", by_status: { new: 2, won: 0 } });
+  });
+
+  it("lists leads by status without changing what counts as new", async () => {
+    const { app, id, submit, read, patch } = await withLeadForm();
+    for (const n of ["A", "B", "C"]) await submit(n);
+    const all = await read("?only_new=1");
+    await patch(idOf(all, "B"), { status: "replied" });
+    await submit("D");
+
+    expect((await read("?status=new")).responses.map((r) => r.answers.name)).toEqual(["D", "C", "A"]);
+    expect((await read("?status=replied")).responses.map((r) => r.answers.name)).toEqual(["B"]);
+    const list = (await (await app.request("/api/forms", { headers: auth })).json()) as { forms: { lead_form?: boolean; new_responses: number }[] };
+    expect(list.forms[0]).toMatchObject({ lead_form: true, new_responses: 1 });
+    expect((await app.request(`/api/forms/${id}/responses?status=maybe`, { headers: auth })).status).toBe(400);
+    expect((await app.request(`/api/forms/${id}/responses?status=new&only_new=1`, { headers: auth })).status).toBe(400);
+  });
+
+  it("refuses bad updates with a plain reason", async () => {
+    const { submit, read, patch } = await withLeadForm();
+    await submit("Priya");
+    const rid = idOf(await read(), "Priya");
+    expect((await patch(rid, { status: "maybe" })).status).toBe(400);
+    expect((await patch(rid, {})).status).toBe(400);
+    expect((await patch("nosuchresponse00", { status: "won" })).status).toBe(404);
+
+    const plain = await withLeadForm({ ...enquiry, lead_form: undefined });
+    await plain.submit("Sam");
+    const res = await plain.patch(idOf(await plain.read(), "Sam"), { status: "won" });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toContain("isn't a lead form");
+    expect((await plain.app.request(`/api/forms/${plain.id}/responses?status=new`, { headers: auth })).status).toBe(400);
+  });
+
+  it("counts statuses and wins per source, and exports status and note", async () => {
+    const { app, id, submit, read, patch } = await withLeadForm();
+    await submit("A", "linkedin");
+    await submit("B", "linkedin");
+    await submit("C", "website");
+    const r = await read();
+    await patch(idOf(r, "A"), { status: "won", note: "Signed, 6 months" });
+    await patch(idOf(r, "C"), { status: "lost" });
+
+    const summary = (await (await app.request(`/api/forms/${id}/summary`, { headers: auth })).json()) as Record<string, unknown>;
+    expect(summary.by_status).toEqual({ new: 1, replied: 0, won: 1, lost: 1 });
+    expect(summary.by_source).toEqual([
+      { source: "linkedin", responses: 2, won: 1 },
+      { source: "website", responses: 1, won: 0 },
+    ]);
+    const csv = await (await app.request(`/api/forms/${id}/responses.csv`, { headers: auth })).text();
+    expect(csv).toContain("Submitted at (UTC),Response ID,Source,Status,Note,Your name,What do you need?");
+    expect(csv).toMatch(/,linkedin,won,"Signed, 6 months",A,/);
+  });
+
+  it("turning lead_form off and on keeps saved statuses", async () => {
+    const { app, id, submit, read, patch } = await withLeadForm();
+    await submit("Priya");
+    await patch(idOf(await read(), "Priya"), { status: "won" });
+    const put = async (def: object) =>
+      (await (await app.request(`/api/forms/${id}`, { method: "PUT", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify(def) })).json()) as { changes: string[] };
+    expect((await put({ ...enquiry, lead_form: false })).changes).toContain("This is no longer a lead form. Saved statuses and notes are kept.");
+    expect((await read()).responses[0]).not.toHaveProperty("status");
+    expect((await put(enquiry)).changes).toContain("Made this a lead form: responses now have a status and a note.");
+    expect((await read()).responses[0]!.status).toBe("won");
+  });
+
+  it("update_lead works from chat", async () => {
+    const ctx = setup();
+    const server = createMcpServer(localBackend(ctx.relay, KEY));
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test", version: "0" });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const r = await client.callTool({ name, arguments: args });
+      return { isError: Boolean(r.isError), text: (r.content as { text: string }[])[0]!.text };
+    };
+    const created = await call("create_form", enquiry);
+    const id = /\/f\/([a-z0-9]{14})/.exec(created.text)![1]!;
+    await ctx.app.request(`/f/${id}/submit`, form({ name: "Priya", need: "Logo" }));
+    const waiting = await call("get_responses", { form_id: id, status: "new" });
+    const rid = /"id": "([a-z0-9]{16})"/.exec(waiting.text)![1]!;
+    expect(waiting.text).toContain('"status": "new"');
+
+    const done = await call("update_lead", { form_id: id, response_id: rid, status: "replied", note: "Sent portfolio" });
+    expect(done.isError).toBe(false);
+    expect(done.text.startsWith("Status: new → replied. Note saved.")).toBe(true);
+    expect((await call("get_responses", { form_id: id, status: "new" })).text).toBe("No leads with the status new.");
+  });
+
+  it("adds the columns to a database made before lead forms existed", async () => {
+    const db = openDb(":memory:");
+    await db.execute(`CREATE TABLE responses (id TEXT PRIMARY KEY, form_id TEXT NOT NULL, answers TEXT NOT NULL, submitted_at INTEGER NOT NULL, source TEXT)`);
+    const relay = createRelay(db, "https://relay.test");
+    const { id } = await relay.createForm(enquiry);
+    const saved = await relay.submit(id, { name: ["Priya"], need: ["Logo"] });
+    if (!saved.ok) throw new Error("submit failed");
+    expect((await relay.updateLead(id, saved.response_id, { status: "won" })).status).toBe("won");
+  });
+});
