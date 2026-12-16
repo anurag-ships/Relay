@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { localBackend } from "../src/mcp/backend.js";
@@ -212,5 +212,96 @@ describe("lead forms", () => {
     const saved = await relay.submit(id, { name: ["Priya"], need: ["Logo"] });
     if (!saved.ok) throw new Error("submit failed");
     expect((await relay.updateLead(id, saved.response_id, { status: "won" })).status).toBe("won");
+  });
+});
+
+describe("follow-ups", () => {
+  afterEach(() => vi.useRealTimers());
+  const at = (iso: string) => vi.setSystemTime(new Date(iso));
+
+  it("lists who is waiting longest, who needs a follow-up, and what each source brings", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    at("2026-12-01T09:00:00Z");
+    const { app, id, submit, read, patch } = await withLeadForm();
+    const other = (await (
+      await app.request("/api/forms", { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ ...enquiry, title: "Workshop enquiry" }) })
+    ).json()) as { id: string };
+    await app.request("/api/forms", { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ ...enquiry, title: "Not leads", lead_form: undefined }) });
+
+    await submit("Asha", "linkedin"); // replied Dec 2, silent since: follow up
+    at("2026-12-03T09:00:00Z");
+    await submit("Ben", "linkedin"); // won
+    await app.request(`/f/${other.id}/submit`, form({ name: "Cara", need: "Team workshop" })); // waiting since Dec 3
+    at("2026-12-05T09:00:00Z");
+    await submit("Dev", "website"); // replied Dec 5 (only 2 days ago at check time): not yet
+    at("2026-12-06T09:00:00Z");
+    await submit("Esha", "website"); // waiting since Dec 6
+    await app.request(`/api/forms/${id}/leads`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ answers: { name: "Faiz" }, source: "instagram-dm", received_at: "2026-12-02" }),
+    }); // added later, but got in touch on Dec 2: waiting longest
+
+    const r = await read();
+    at("2026-12-02T09:00:00Z");
+    await patch(idOf(r, "Asha"), { status: "replied" });
+    at("2026-12-04T09:00:00Z");
+    await patch(idOf(r, "Ben"), { status: "won" });
+    at("2026-12-05T09:00:00Z");
+    await patch(idOf(r, "Dev"), { status: "replied" });
+
+    at("2026-12-07T10:00:00Z");
+    const res = await app.request("/api/follow-ups", { headers: auth });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      lead_forms: { title: string }[];
+      needs_reply: { who: string; waiting_days: number; form_title?: string; source: string | null; answers: Record<string, string> }[];
+      needs_reply_total: number;
+      follow_up: { who: string; days_since_reply: number }[];
+      by_source: unknown;
+    };
+    expect(body.lead_forms.map((f) => f.title).sort()).toEqual(["Project enquiry", "Workshop enquiry"]);
+    expect(body.needs_reply.map((l) => [l.who, l.waiting_days])).toEqual([["Faiz", 5], ["Cara", 4], ["Esha", 1]]);
+    expect(body.needs_reply[1]).toMatchObject({ form_title: "Workshop enquiry", source: null, answers: { "Your name": "Cara", "What do you need?": "Team workshop" } });
+    expect(body.follow_up.map((l) => [l.who, l.days_since_reply])).toEqual([["Asha", 5]]);
+    expect(body.by_source).toEqual([
+      { source: "linkedin", leads: 2, won: 1, lost: 0 },
+      { source: "website", leads: 2, won: 0, lost: 0 },
+      { source: null, leads: 1, won: 0, lost: 0 },
+      { source: "instagram-dm", leads: 1, won: 0, lost: 0 },
+    ]);
+
+    // One form, a shorter follow-up window, a smaller list.
+    const one = (await (await app.request(`/api/follow-ups?form_id=${id}&after_days=1&limit=1`, { headers: auth })).json()) as typeof body;
+    expect(one.needs_reply.map((l) => l.who)).toEqual(["Faiz"]);
+    expect(one.needs_reply_total).toBe(2);
+    expect(one.needs_reply[0]).not.toHaveProperty("form_title");
+    expect(one.follow_up.map((l) => l.who)).toEqual(["Asha"]);
+
+    // Reading follow-ups marks nothing as seen.
+    const list = (await (await app.request("/api/forms", { headers: auth })).json()) as { forms: { title: string; new_responses: number }[] };
+    expect(list.forms.find((f) => f.title === "Workshop enquiry")!.new_responses).toBe(1);
+  });
+
+  it("names a lead by email when there's no name, and explains when there are no lead forms", async () => {
+    const ctx = setup();
+    const server = createMcpServer(localBackend(ctx.relay, KEY));
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test", version: "0" });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const call = async (args: Record<string, unknown> = {}) =>
+      ((await client.callTool({ name: "follow_ups", arguments: args })).content as { text: string }[])[0]!.text;
+    expect(await call()).toContain("No lead forms yet.");
+
+    const created = await client.callTool({
+      name: "create_form",
+      arguments: { title: "Contact", lead_form: true, fields: [{ id: "email", type: "email", label: "Email" }, { id: "msg", type: "long_text", label: "Message" }] },
+    });
+    const id = /\/f\/([a-z0-9]{14})/.exec((created.content as { text: string }[])[0]!.text)![1]!;
+    expect(await call()).toContain("Nobody is waiting for a reply");
+    await ctx.app.request(`/f/${id}/submit`, form({ email: "maya@example.com", msg: "Need a site" }));
+    const text = await call();
+    expect(text.startsWith("1 waiting for a reply, 0 to follow up.")).toBe(true);
+    expect(text).toContain('"who": "maya@example.com"');
   });
 });

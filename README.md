@@ -117,7 +117,7 @@ The SQLite file lives at `/data/relay.db` on the volume. **Back it up.** To use 
 - **Embedding:** `embed_origins: ["https://example.com"]` lets those sites show the form in an iframe; `get_form` returns `links.embed_code`. Every other site is still refused.
 - **Editing:** `update_form` keeps the link and refuses changes that would make existing answers misleading.
 - **Where responses come from:** ask for a link per post or channel (`source: "linkedin-pricing-post"`) and each response records it (`?src=…`), including answers made through ChatGPT or Claude. `summarize_responses` counts responses per source.
-- **Lead forms:** `lead_form: true` gives each response a status (new, replied, won, lost) and a note. Say "mark Priya as replied" and the assistant calls `update_lead`; `get_responses` with `status: "new"` lists who is still waiting, and the summary counts leads and wins per source. Leads from DMs or calls go in with `add_lead` ("add Priya from Instagram, she wants a logo"), so every lead is in one list.
+- **Lead forms:** `lead_form: true` gives each response a status (new, replied, won, lost) and a note. Say "mark Priya as replied" and the assistant calls `update_lead`; `get_responses` with `status: "new"` lists who is still waiting, and the summary counts leads and wins per source. Leads from DMs or calls go in with `add_lead` ("add Priya from Instagram, she wants a logo"), so every lead is in one list. Ask "who should I reply to today?" and `follow_ups` lists who's waiting longest, who you replied to 3+ days ago without an answer, and which sources bring clients.
 - **Export and events:** CSV export, and an optional webhook for every new response.
 
 ## Connecting Claude
@@ -157,7 +157,7 @@ Add to `claude_desktop_config.json`:
 
 With `RELAY_URL` set, the local program holds the key and calls your hosted API. Without it, the program opens the database directly (`TURSO_DATABASE_URL`, or the local file) and builds links from `RELAY_BASE_URL`.
 
-### The ten tools
+### The eleven tools
 
 | Tool | Does |
 | --- | --- |
@@ -166,6 +166,7 @@ With `RELAY_URL` set, the local program holds the key and calls your hosted API.
 | `get_form` | One form's questions, status, links and share message (WhatsApp or email); pass `source` for a link that records where it was shared |
 | `update_form` | Edits the title, description or questions; the link stays the same. Refuses changes that would make existing answers misleading (a new type, removing a chosen option) |
 | `get_responses` | A page of responses (max 50), newest first, with a cursor; `since` for those from a date or time on; or `only_new` for just the unseen ones, oldest first |
+| `follow_ups` | Lead forms: who to reply to (longest waiting first), who to follow up with, and leads and wins per source |
 | `add_lead` | Lead forms: adds a lead who got in touch another way (a DM, a call); required questions may be missing |
 | `update_lead` | Lead forms: sets a response's status (new, replied, won, lost) and/or note |
 | `summarize_responses` | Responses per link source, choice counts, number stats, and up to 10 sample text answers per question |
@@ -190,7 +191,7 @@ Public: `GET /f/:id` (send `Accept: text/plain` for the agent version) · `POST 
 
 OAuth for MCP connectors: `GET /.well-known/oauth-protected-resource[/mcp]` · `GET /.well-known/oauth-authorization-server` · `POST /oauth/register` · `GET|POST /oauth/authorize` · `POST /oauth/token` · `POST /oauth/revoke`
 
-Creator API (Bearer key): `POST /api/forms` · `GET /api/forms` · `GET /api/forms/:id?source=` · `PUT /api/forms/:id` · `GET /api/forms/:id/responses?limit=&cursor=&only_new=1&since=&status=` · `PATCH /api/forms/:id/responses/:responseId` · `POST /api/forms/:id/leads` · `GET /api/forms/:id/responses.csv` · `POST /api/forms/:id/export-link` · `GET /api/forms/:id/summary` · `POST /api/forms/:id/close` · `DELETE /api/forms/:id`
+Creator API (Bearer key): `POST /api/forms` · `GET /api/forms` · `GET /api/forms/:id?source=` · `PUT /api/forms/:id` · `GET /api/forms/:id/responses?limit=&cursor=&only_new=1&since=&status=` · `PATCH /api/forms/:id/responses/:responseId` · `POST /api/forms/:id/leads` · `GET /api/follow-ups?form_id=&after_days=&days=&limit=` · `GET /api/forms/:id/responses.csv` · `POST /api/forms/:id/export-link` · `GET /api/forms/:id/summary` · `POST /api/forms/:id/close` · `DELETE /api/forms/:id`
 
 ## Configuration
 

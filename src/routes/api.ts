@@ -78,6 +78,17 @@ export function apiRoutes({ relay, config }: Deps) {
 
   r.get("/api/forms", async (c) => c.json(await relay.listForms(c.get("account"))));
 
+  // Who to reply to today, across lead forms (or ?form_id= one of them).
+  r.get("/api/follow-ups", async (c) => {
+    const num = (k: string) => (c.req.query(k) ? Number(c.req.query(k)) : undefined);
+    return c.json(
+      await relay.followUps(
+        { formId: c.req.query("form_id") || null, followUpAfterDays: num("after_days"), days: num("days"), limit: num("limit") },
+        c.get("account"),
+      ),
+    );
+  });
+
   r.get("/api/forms/:id", async (c) => c.json(await relay.getForm(c.req.param("id"), shareOptions((k) => c.req.query(k)), c.get("account"))));
 
   // Replace the title, description and questions. Same body as POST /api/forms.

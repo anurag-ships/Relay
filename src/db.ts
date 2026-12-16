@@ -218,6 +218,42 @@ export function makeQueries(db: DB) {
         [formId],
       ),
 
+    /** Lead forms only (step 5): leads nobody has replied to yet, longest waiting first. */
+    needsReply: async (formIds: string[], limit: number) => {
+      const ids = formIds.map(() => "?").join(", ");
+      const rows = await all<ResponseRow & { form_id: string }>(
+        `SELECT rowid AS seq, id, form_id, answers, submitted_at, source, status, status_at, note FROM responses
+          WHERE form_id IN (${ids}) AND status IS NULL ORDER BY submitted_at ASC, rowid ASC LIMIT ?`,
+        [...formIds, limit],
+      );
+      const total = await one<{ n: number }>(`SELECT COUNT(*) AS n FROM responses WHERE form_id IN (${ids}) AND status IS NULL`, formIds);
+      return { rows, total: Number(total?.n ?? 0) };
+    },
+
+    /** Leads marked replied at or before a moment (unix seconds) and still open, longest silent first. */
+    awaitingFollowUp: async (formIds: string[], repliedBefore: number, limit: number) => {
+      const ids = formIds.map(() => "?").join(", ");
+      const where = `form_id IN (${ids}) AND status = 'replied' AND status_at <= ?`;
+      const rows = await all<ResponseRow & { form_id: string }>(
+        `SELECT rowid AS seq, id, form_id, answers, submitted_at, source, status, status_at, note FROM responses
+          WHERE ${where} ORDER BY status_at ASC, rowid ASC LIMIT ?`,
+        [...formIds, repliedBefore, limit],
+      );
+      const total = await one<{ n: number }>(`SELECT COUNT(*) AS n FROM responses WHERE ${where}`, [...formIds, repliedBefore]);
+      return { rows, total: Number(total?.n ?? 0) };
+    },
+
+    /** Leads, wins and losses per source across forms, for leads that got in touch since a moment. */
+    sourceOutcomes: (formIds: string[], since: number) =>
+      all<{ source: string | null; n: number; won: number; lost: number }>(
+        `SELECT source, COUNT(*) AS n,
+                SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) AS won,
+                SUM(CASE WHEN status = 'lost' THEN 1 ELSE 0 END) AS lost
+           FROM responses WHERE form_id IN (${formIds.map(() => "?").join(", ")}) AND submitted_at >= ?
+          GROUP BY source ORDER BY won DESC, n DESC, source`,
+        [...formIds, since],
+      ),
+
     /** Leads per status; a null status counts as new. */
     statusCounts: (formId: string) =>
       all<{ status: string; n: number }>(

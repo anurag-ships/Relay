@@ -143,6 +143,19 @@ const leadFields = (r: { status: string | null; status_at: number | null; note: 
   note: r.note ?? null,
 });
 
+/**
+ * A short way to name a lead: the answer to a name question if there is one, else the email
+ * or phone, else the first short answer. Null when nothing fits.
+ */
+function whoIs(fields: { id: string; type: string; label: string }[], answers: Answers): string | null {
+  const text = (f: { id: string }) => (typeof answers[f.id] === "string" ? (answers[f.id] as string) : null);
+  const named = fields.find((f) => f.type === "short_text" && /\bname\b/i.test(`${f.id} ${f.label}`) && text(f));
+  const contact = fields.find((f) => (f.type === "email" || f.type === "phone") && text(f));
+  const first = fields.find((f) => f.type === "short_text" && text(f));
+  const pick = named ?? contact ?? first;
+  return pick ? clip(text(pick)!, 80) : null;
+}
+
 export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {}) {
   const q = makeQueries(db);
 
@@ -616,6 +629,74 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
         answers: JSON.parse(r.answers) as Answers,
       }));
       return { filename: exportFilename(form.title), count: rows.length, csv: responsesCsv(form.fields, rows, { lead }) };
+    },
+
+    /**
+     * "Who should I reply to today?" across the creator's lead forms (or one of them):
+     * leads nobody has replied to, longest waiting first; leads replied to `followUpAfterDays`
+     * or more days ago that are still open; and leads and wins per source over the last `days`.
+     * Read-only: nothing is marked seen.
+     */
+    async followUps(opts: { formId?: string | null; followUpAfterDays?: number; days?: number; limit?: number } = {}, owner: string = OPERATOR) {
+      const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 10) || 10, 1), 50);
+      const after = Math.min(Math.max(Math.trunc(opts.followUpAfterDays ?? 3), 1), 60);
+      const days = Math.min(Math.max(Math.trunc(opts.days ?? 30) || 30, 1), 365);
+      let forms: StoredForm[];
+      if (opts.formId) {
+        const form = await requireForm(opts.formId, owner);
+        if (!form.settings.lead_form) throw new RelayError(409, "This form isn't a lead form. Turn on lead_form with update_form first.");
+        forms = [form];
+      } else {
+        forms = [];
+        for (const f of await q.listForms(owner)) {
+          if (f.settings && JSON.parse(f.settings).lead_form) forms.push(await requireForm(f.id, owner));
+        }
+      }
+      const t = now();
+      if (!forms.length) {
+        return { lead_forms: [], needs_reply: [], needs_reply_total: 0, follow_up: [], follow_up_total: 0, by_source: [], period_days: days, follow_up_after_days: after };
+      }
+      const byId = new Map(forms.map((f) => [f.id, f]));
+      const ids = forms.map((f) => f.id);
+      const daysAgo = (at: number) => Math.max(0, Math.floor((t - at) / 86400));
+      const lead = (r: ResponseRow & { form_id: string }) => {
+        const form = byId.get(r.form_id)!;
+        const answers = JSON.parse(r.answers) as Answers;
+        return {
+          form_id: form.id,
+          ...(forms.length > 1 && { form_title: form.title }),
+          response_id: r.id,
+          who: whoIs(form.fields, answers),
+          got_in_touch_at: iso(Number(r.submitted_at)),
+          waiting_days: daysAgo(Number(r.submitted_at)),
+          source: r.source ?? null,
+          ...(r.status === "replied" && { replied_at: iso(Number(r.status_at)), days_since_reply: daysAgo(Number(r.status_at)) }),
+          note: r.note ?? null,
+          answers: Object.fromEntries(
+            form.fields.filter((f) => answers[f.id] !== undefined).map((f) => {
+              const v = answers[f.id]!;
+              return [f.label, Array.isArray(v) ? v.join(", ") : typeof v === "string" ? clip(v, 300) : v];
+            }),
+          ),
+        };
+      };
+      const fresh = await q.needsReply(ids, limit);
+      const stale = await q.awaitingFollowUp(ids, t - after * 86400, limit);
+      return {
+        lead_forms: forms.map((f) => ({ id: f.id, title: f.title })),
+        needs_reply: fresh.rows.map(lead),
+        needs_reply_total: fresh.total,
+        follow_up: stale.rows.map(lead),
+        follow_up_total: stale.total,
+        follow_up_after_days: after,
+        period_days: days,
+        by_source: (await q.sourceOutcomes(ids, t - days * 86400)).map((r) => ({
+          source: r.source ?? null,
+          leads: Number(r.n),
+          won: Number(r.won ?? 0),
+          lost: Number(r.lost ?? 0),
+        })),
+      };
     },
 
     /**
