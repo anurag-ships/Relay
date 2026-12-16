@@ -22,13 +22,17 @@ export interface Config {
   monthlyResponses: number;
   /** Shown to people who reach the free limit, e.g. you@example.com. */
   contactEmail?: string;
+  /** Who runs this Relay (a person or business), shown on the legal and contact pages. */
+  operatorName?: string;
+  /** The operator's postal address, shown on the contact page. Payment providers usually ask for one. */
+  operatorAddress?: string;
   /** Running on Vercel (set by the platform). */
   onVercel: boolean;
   /** Vercel Web Analytics on public pages (home, use cases, legal). Opt-in, and only on Vercel. */
   analytics: boolean;
-  /** Resend API key for lead alerts. Unset means no email is ever sent. */
-  resendApiKey?: string;
-  /** Sender of lead alerts, e.g. "Relay <alerts@yourdomain.com>" on a domain verified with Resend. */
+  /** SMTP server for lead alerts, e.g. smtps://user:password@smtp.zoho.in:465. Unset means no email is ever sent. */
+  smtpUrl?: string;
+  /** Sender of lead alerts, e.g. "Relay <alerts@yourdomain.com>", an address the SMTP account may send as. */
   emailFrom?: string;
 }
 
@@ -72,9 +76,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     hosted: flag(env.RELAY_HOSTED, false),
     monthlyResponses: Math.max(1, Number(env.RELAY_MONTHLY_RESPONSES ?? 250) || 250),
     contactEmail: env.RELAY_CONTACT_EMAIL?.trim() || undefined,
+    operatorName: env.RELAY_OPERATOR_NAME?.trim() || undefined,
+    operatorAddress: env.RELAY_OPERATOR_ADDRESS?.trim() || undefined,
     onVercel,
     analytics: onVercel && flag(env.RELAY_ANALYTICS, false),
-    resendApiKey: env.RELAY_RESEND_API_KEY?.trim() || undefined,
+    smtpUrl: env.RELAY_SMTP_URL?.trim() || undefined,
     emailFrom: env.RELAY_EMAIL_FROM?.trim() || undefined,
   };
 }

@@ -202,9 +202,11 @@ Creator API (Bearer key): `POST /api/forms` · `GET /api/forms` · `GET /api/for
 | `RELAY_OWNER_KEY` | — | Creator key; `/api` and `/mcp` are disabled without it |
 | `RELAY_HOSTED` | off | Hosted mode: anyone can create a free account on the Allow page when connecting an assistant. Off means one owner (you) |
 | `RELAY_MONTHLY_RESPONSES` | `250` | Hosted mode: responses a free account's forms can take per calendar month (UTC) before they pause |
-| `RELAY_CONTACT_EMAIL` | — | Hosted mode: shown to people who reach the free limit |
-| `RELAY_RESEND_API_KEY` | — | Optional. A [Resend](https://resend.com) API key, for lead alerts by email. Without it (or `RELAY_EMAIL_FROM`) no email is ever sent |
-| `RELAY_EMAIL_FROM` | — | Sender of lead alerts, e.g. `Relay <alerts@yourdomain.com>`, on a domain verified with Resend |
+| `RELAY_CONTACT_EMAIL` | — | Shown on the legal and contact pages, and in hosted mode to people who reach the free limit |
+| `RELAY_OPERATOR_NAME` | — | Who runs this Relay (a person or business), named on the terms, privacy, refunds and contact pages |
+| `RELAY_OPERATOR_ADDRESS` | — | Postal address shown on the contact page; payment providers usually ask for one |
+| `RELAY_SMTP_URL` | — | Optional. An SMTP server for lead alerts by email, e.g. `smtps://user:password@smtp.zoho.in:465` (URL-encode special characters). Any provider works. Without it (or `RELAY_EMAIL_FROM`) no email is ever sent |
+| `RELAY_EMAIL_FROM` | — | Sender of lead alerts, e.g. `Relay <alerts@yourdomain.com>`, an address the SMTP account may send as |
 | `RELAY_WEBHOOK_URL` | — | Optional. Receives a JSON `POST` (`event: "response.created"`) for every new response |
 | `RELAY_WEBHOOK_SECRET` | — | Optional. Signs webhook bodies: `X-Relay-Signature: sha256=<HMAC-SHA256 of the body>` |
 | `TURSO_DATABASE_URL` (or `RELAY_DB_URL`) | `file:./data/relay.db` | `libsql://…` for Turso, `file:…` for a local SQLite file |

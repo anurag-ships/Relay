@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import nodemailer from "nodemailer";
+import { mailerFor, smtpMailer, smtpOptions, type Mailer, type OutgoingEmail } from "../src/email.js";
 import { auth, form, setup } from "./helpers.js";
 
-type Sent = { url: string; headers: Record<string, string>; body: { from: string; to: string[]; subject: string; text: string; reply_to?: string; headers?: Record<string, string> } };
+/** What a test sees of each email: the same shape the code used to post to an email API. */
+type Sent = { body: { to: string[]; subject: string; text: string; reply_to?: string; headers?: Record<string, string> } };
 
 const enquiry = {
   title: "Project enquiry",
@@ -13,24 +16,36 @@ const enquiry = {
   ],
 };
 
-/** An app with email set up, and every email it sends through Resend captured. */
-async function withEmail(opts: { emailOn?: boolean; status?: number } = {}) {
+/** An app with email set up, and every email it sends captured. `fail` makes sending fail. */
+async function withEmail(opts: { emailOn?: boolean; fail?: boolean } = {}) {
   const sent: Sent[] = [];
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-    sent.push({ url, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) });
-    return new Response("{}", { status: opts.status ?? 200 });
-  });
-  const ctx = setup(opts.emailOn === false ? {} : { resendApiKey: "re_test", emailFrom: "Relay <alerts@relay.test>" });
+  const state = { fail: opts.fail ?? false };
+  const mailer: Mailer = {
+    async send(e: OutgoingEmail) {
+      if (state.fail) return false;
+      sent.push({
+        body: {
+          to: [e.to],
+          subject: e.subject,
+          text: e.text,
+          ...(e.replyTo && { reply_to: e.replyTo }),
+          ...(e.unsubscribeUrl && { headers: { "List-Unsubscribe": `<${e.unsubscribeUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } }),
+        },
+      });
+      return true;
+    },
+  };
+  const ctx = setup({}, opts.emailOn === false ? {} : { mailer });
   const json = { ...auth, "Content-Type": "application/json" };
   const create = async (def: object) => ((await (await ctx.app.request("/api/forms", { method: "POST", headers: json, body: JSON.stringify(def) })).json()) as { id: string }).id;
   const alerts = (body?: object) =>
     body ? ctx.app.request("/api/email-alerts", { method: "POST", headers: json, body: JSON.stringify(body) }) : ctx.app.request("/api/email-alerts", { headers: auth });
   const linkToken = (text: string, path: string) => new RegExp(`https://relay\\.test${path}\\?t=([A-Za-z0-9_-]+)`).exec(text)![1]!;
   const post = (path: string, t: string) => ctx.app.request(path, form({ t }));
-  return { ...ctx, sent, create, alerts, linkToken, post };
+  return { ...ctx, sent, state, create, alerts, linkToken, post };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => vi.restoreAllMocks());
 
 describe("lead alerts by email", () => {
   it("confirms the address before sending anything, then emails each new lead", async () => {
@@ -42,9 +57,7 @@ describe("lead alerts by email", () => {
     const res = await alerts({ email: " Maya@Example.com " });
     expect(await res.json()).toMatchObject({ on: false, waiting_for_confirmation: "maya@example.com" });
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.url).toBe("https://api.resend.com/emails");
-    expect(sent[0]!.headers.authorization).toBe("Bearer re_test");
-    expect(sent[0]!.body).toMatchObject({ from: "Relay <alerts@relay.test>", to: ["maya@example.com"], subject: "Confirm lead alerts from Relay" });
+    expect(sent[0]!.body).toMatchObject({ to: ["maya@example.com"], subject: "Confirm lead alerts from Relay" });
 
     // Nothing goes out before confirmation.
     await app.request(`/f/${id}/submit`, form({ name: "Early", need: "x" }));
@@ -136,9 +149,9 @@ describe("lead alerts by email", () => {
     expect(await (await off.alerts()).json()).toMatchObject({ available: false, on: false });
     const res = await off.alerts({ email: "maya@example.com" });
     expect(res.status).toBe(503);
-    expect(((await res.json()) as { error: string }).error).toContain("RELAY_RESEND_API_KEY");
+    expect(((await res.json()) as { error: string }).error).toContain("RELAY_SMTP_URL");
 
-    const failing = await withEmail({ status: 500 });
+    const failing = await withEmail({ fail: true });
     expect((await failing.alerts({ email: "maya@example.com" })).status).toBe(503);
 
     // Confirmed, then the provider goes down: the lead is still saved and the person sees the thank-you page.
@@ -146,12 +159,64 @@ describe("lead alerts by email", () => {
     const id = await flaky.create(enquiry);
     await flaky.alerts({ email: "maya@example.com" });
     await flaky.post("/alerts/confirm", flaky.linkToken(flaky.sent[0]!.body.text, "/alerts/confirm"));
-    vi.stubGlobal("fetch", async () => {
-      throw new Error("network down");
-    });
+    flaky.state.fail = true;
     const submitted = await flaky.app.request(`/f/${id}/submit`, form({ name: "Priya" }));
     expect(submitted.status).toBe(303);
     const list = (await (await flaky.app.request(`/api/forms/${id}/responses`, { headers: auth })).json()) as { responses: unknown[] };
     expect(list.responses).toHaveLength(1);
+  });
+
+  it("sends over SMTP with a reply-to, unsubscribe headers and no line breaks in the subject", async () => {
+    const transport = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "unix" });
+    const raws: string[] = [];
+    const sendMail = transport.sendMail.bind(transport);
+    vi.spyOn(transport, "sendMail").mockImplementation((async (msg: Parameters<typeof sendMail>[0]) => {
+      const info = await sendMail(msg);
+      raws.push(String((info as { message: Buffer }).message));
+      return info;
+    }) as typeof transport.sendMail);
+    const mailer = smtpMailer("smtp://unused", "Relay <alerts@relay.test>", transport);
+    const ok = await mailer.send({
+      to: "maya@example.com",
+      subject: "New lead: Priya\r\nBcc: x@evil.test (Enquiry)",
+      text: "Hello",
+      replyTo: "priya@studio.in",
+      unsubscribeUrl: "https://relay.test/alerts/off?t=abc",
+    });
+    expect(ok).toBe(true);
+    const raw = raws[0]!;
+    expect(raw).toMatch(/^From: Relay <alerts@relay\.test>$/m);
+    expect(raw).toMatch(/^To: maya@example\.com$/m);
+    expect(raw).toMatch(/^Reply-To: priya@studio\.in$/m);
+    expect(raw).toMatch(/^Subject: New lead: Priya Bcc: x@evil\.test \(Enquiry\)$/m);
+    expect(raw).not.toMatch(/^Bcc:/m);
+    expect(raw).toMatch(/^List-Unsubscribe: <https:\/\/relay\.test\/alerts\/off\?t=abc>$/m);
+    expect(raw).toMatch(/^List-Unsubscribe-Post: List-Unsubscribe=One-Click$/m);
+  });
+
+  it("reports failure instead of throwing when the SMTP server can't be reached", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const mailer = smtpMailer("smtp://user:secret-password@127.0.0.1:1", "Relay <alerts@relay.test>");
+    expect(await mailer.send({ to: "maya@example.com", subject: "Hi", text: "Hi" })).toBe(false);
+    expect(warn.mock.calls.flat().join(" ")).not.toContain("secret-password");
+  });
+
+  it("reads the SMTP URL, decoding the user and password", () => {
+    expect(smtpOptions("smtps://alerts%40studio.in:p%40ss%3Aword@smtp.zoho.in")).toMatchObject({
+      host: "smtp.zoho.in",
+      port: 465,
+      secure: true,
+      auth: { user: "alerts@studio.in", pass: "p@ss:word" },
+    });
+    expect(smtpOptions("smtp://smtp.example.com")).toMatchObject({ port: 587, secure: false });
+    expect(() => smtpOptions("https://smtp.example.com")).toThrow("smtp://");
+  });
+
+  it("leaves email off, without crashing, when the SMTP setting is wrong", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(mailerFor({ smtpUrl: "not a url", emailFrom: "Relay <a@b.co>" })).toBeUndefined();
+    expect(mailerFor({ smtpUrl: "smtps://u:p@smtp.example.com", emailFrom: undefined })).toBeUndefined();
+    expect(mailerFor({ smtpUrl: "smtps://u:p@smtp.example.com", emailFrom: "Relay <a@b.co>" })).toBeDefined();
+    expect(warn).toHaveBeenCalledOnce();
   });
 });

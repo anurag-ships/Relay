@@ -13,7 +13,7 @@ import { oauthRoutes } from "./oauth.js";
 import { formRoutes } from "./routes/form.js";
 import { reviewRoutes } from "./routes/review.js";
 import type { Relay } from "./service.js";
-import { errorPage, homePage, notFoundPage, privacyPage, termsPage, useCasePage, useCasesIndexPage } from "./views/pages.js";
+import { contactPage, errorPage, homePage, notFoundPage, privacyPage, refundsPage, termsPage, useCasePage, useCasesIndexPage } from "./views/pages.js";
 import { findUseCase } from "./views/use-cases.js";
 import { SPEC_MD } from "./spec.js";
 import { OG_PNG_BASE64 } from "./views/og-image.js";
@@ -42,7 +42,7 @@ function csp(o: { script: boolean; connect?: boolean; frameAncestors?: string; f
 }
 
 /** Public marketing pages. Only these get analytics: form, review and sign-in URLs can carry answers or codes. */
-const isPublicPage = (path: string) => /^\/(for(\/[a-z0-9-]+)?|terms|privacy)?$/.test(path);
+const isPublicPage = (path: string) => /^\/(for(\/[a-z0-9-]+)?|terms|privacy|refunds|contact)?$/.test(path);
 
 /** Vercel Web Analytics: a same-origin script that reports page views to /_vercel/insights (no cookies). */
 const ANALYTICS_TAG = `<script src="/_vercel/insights/script.js" defer></script>`;
@@ -105,14 +105,22 @@ export function createApp(relay: Relay, config: Config) {
     );
   });
   app.get("/healthz", (c) => c.json({ ok: true }));
-  app.get("/terms", (c) => {
-    c.header("Cache-Control", "public, max-age=3600");
-    return c.html(termsPage(relay.host, relay.baseUrl, config.contactEmail));
-  });
-  app.get("/privacy", (c) => {
-    c.header("Cache-Control", "public, max-age=3600");
-    return c.html(privacyPage(relay.host, relay.baseUrl, config.contactEmail, config.analytics));
-  });
+  const legal = {
+    host: relay.host,
+    baseUrl: relay.baseUrl,
+    contactEmail: config.contactEmail,
+    operatorName: config.operatorName,
+    operatorAddress: config.operatorAddress,
+  };
+  const legalRoute = (path: string, render: () => string) =>
+    app.get(path, (c) => {
+      c.header("Cache-Control", "public, max-age=3600");
+      return c.html(render());
+    });
+  legalRoute("/terms", () => termsPage(legal));
+  legalRoute("/privacy", () => privacyPage({ ...legal, analytics: config.analytics }));
+  legalRoute("/refunds", () => refundsPage(legal));
+  legalRoute("/contact", () => contactPage(legal));
   const site = {
     host: relay.host,
     baseUrl: relay.baseUrl,

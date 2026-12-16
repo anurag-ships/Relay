@@ -804,106 +804,187 @@ export const oauthErrorPage = (host: string, message: string) =>
   });
 
 /* ------------------------------------------------------------------ */
-/* Legal pages: terms and privacy. Plain-language templates; the operator should review them. */
+/* Legal pages: terms, privacy, refunds, contact. Plain-language templates; the operator should review them. */
 /* ------------------------------------------------------------------ */
 
-function legalPage(o: {
+/** Who runs this Relay and how to reach them, for the legal pages. */
+export interface LegalOpts {
   host: string;
   baseUrl: string;
+  contactEmail?: string;
+  operatorName?: string;
+  operatorAddress?: string;
+}
+
+const LEGAL_UPDATED = "16 December 2026";
+
+/** "Relay (operated by Jane Doe)" when the operator gave a name, else "the operator of this Relay". */
+const operator = (o: LegalOpts) => o.operatorName ?? "the operator of this Relay";
+
+function legalPage(o: LegalOpts & {
   path: string;
   title: string;
   description: string;
-  updated: string;
   intro: string;
-  sections: [string, string[]][];
-  contactEmail?: string;
+  sections: [string, (string | Safe)[]][];
 }): string {
   const body = h`
 <section class="form-head">
-  <p class="eyebrow"><span class="dot"></span>Last updated ${o.updated}</p>
+  <p class="eyebrow"><span class="dot"></span>Last updated ${LEGAL_UPDATED}</p>
   <h1 class="display">${o.title}</h1>
   <p class="lede">${o.intro}</p>
 </section>
 <div class="legal">
   ${o.sections.map(([heading, paras]) => h`<section><h2>${heading}</h2>${paras.map((p) => h`<p>${p}</p>`)}</section>`)}
-  <section><h2>Contact</h2><p>${o.contactEmail ? h`Questions or requests: <a href="mailto:${o.contactEmail}">${o.contactEmail}</a>.` : "Contact the operator of this Relay."}</p></section>
+  ${o.path === "/contact" ? "" : h`<section><h2>Contact</h2><p>${o.contactEmail ? h`Questions or requests: <a href="mailto:${o.contactEmail}">${o.contactEmail}</a>, or see the <a href="/contact">contact page</a>.` : h`See the <a href="/contact">contact page</a>.`}</p></section>`}
 </div>`;
   return layout({ title: `${o.title} · Relay`, description: o.description, body, host: o.host, social: social(o.baseUrl, o.path) });
 }
 
-export const termsPage = (host: string, baseUrl: string, contactEmail?: string) =>
+export const termsPage = (o: LegalOpts) =>
   legalPage({
-    host,
-    baseUrl,
+    ...o,
     path: "/terms",
-    contactEmail,
     title: "Terms of use",
-    description: "The terms for using Relay, the open-source, agent-first form builder: your forms, your data, your account and respondents.",
-    updated: "21 November 2026",
-    intro: `These terms cover your use of the Relay service at ${host}. By creating an account, connecting an assistant or creating a form, you agree to them. If you answer a form, the section for respondents applies to you.`,
+    description: "The terms for using Relay: your forms and leads, your account, paid plans and billing, and respondents.",
+    intro: `These terms cover your use of the Relay service at ${o.host}, run by ${operator(o)}. By creating an account, connecting an assistant or creating a form, you agree to them. If you answer a form, the section for respondents applies to you.`,
     sections: [
       ["The service is provided as is", [
         "Relay is provided \"as is\" and \"as available\", without warranties of any kind, express or implied, including fitness for a particular purpose, accuracy, availability or that it will be free of errors.",
-        "To the fullest extent the law allows, the operator of this Relay is not liable for any loss or damage arising from its use or unavailability, including lost data, lost responses, lost profits, downtime, security incidents, or anything done by assistants, integrations or other people with your forms or data.",
+        `To the fullest extent the law allows, ${operator(o)} is not liable for any loss or damage arising from Relay's use or unavailability, including lost data, lost responses or leads, missed or late alerts, lost profits, downtime, security incidents, or anything done by assistants, integrations or other people with your forms or data. Where liability can't be excluded, it is limited to what you paid for Relay in the 12 months before the claim.`,
         "Free accounts may be limited, paused, changed or discontinued at any time.",
       ]],
       ["Your forms and the data you collect", [
-        "You are responsible for every form you create and for the information you collect with it. You must have a lawful reason to collect it, tell respondents how you will use it, and handle it according to the laws that apply to you.",
+        "You are responsible for every form you create and for the information you collect with it, including the leads you add yourself. You must have a lawful reason to collect it, tell people how you will use it, and handle it according to the laws that apply to you.",
         "Do not use Relay to collect passwords, payment card or bank details, government ID numbers, health information or other sensitive data, and do not use it for spam, phishing, harassment, deception or anything illegal.",
-        "Answers people send through your forms are yours to manage. The operator does not review them and is not responsible for their content or for how you use them.",
+        `Answers people send through your forms are yours to manage. ${o.operatorName ?? "The operator"} does not review them and is not responsible for their content or for how you use them.`,
+      ]],
+      ["AI assistants", [
+        "Relay works through assistants such as Claude and ChatGPT, which are run by other companies under their own terms. Relay does not control what an assistant writes or does. Check what it tells you, and what it drafts, before relying on it or sending it to anyone.",
+      ]],
+      ["Lead alerts", [
+        "Turn on email alerts only for an address you own or manage. Alerts start after that address confirms them and stop when you turn them off or use the link in any alert. Alerts may be stopped for addresses that bounce or report them as spam. Email can be delayed or lost, so don't rely on alerts alone; your leads stay in Relay either way.",
       ]],
       ["Your account", [
-        "Keep your account key secret. Anyone who has it can manage your forms. Lost keys cannot be recovered.",
+        "Keep your account key secret. Anyone who has it can manage your forms. Lost keys cannot be recovered yet.",
+        "You can stop using Relay at any time and ask for your account and forms to be deleted.",
         "Accounts and forms may be suspended or removed, without notice, if they break these terms or put the service or other people at risk.",
       ]],
+      ["Paid plans and billing", [
+        "If you subscribe to a paid plan, the price, billing period and any taxes are shown before you pay. The subscription renews automatically at the end of each period until you cancel.",
+        "Payments are handled by our payment provider, which may sell the subscription to you as the reseller (merchant of record) and appear on your statement. Relay never sees your full card details.",
+        "Prices may change. You will be told by email at least 30 days before a new price applies to your next renewal, and you can cancel before then.",
+        h`Cancelling stops future payments; paid features stay on until the end of the period you paid for. Refunds are covered by the <a href="/refunds">cancellation and refund policy</a>.`,
+        "When a paid plan ends, the account returns to the free plan. Your forms, responses and leads are kept; features beyond the free plan, such as email alerts, stop.",
+      ]],
       ["For respondents", [
-        "When you answer a form, your answers go to the person or organisation that created it. They decide how your answers are used; the operator of this Relay does not. Contact the form's creator about your answers.",
+        `When you answer a form, your answers go to the person or organisation that created it. They decide how your answers are used; ${operator(o)} does not. Contact the form's creator about your answers.`,
       ]],
       ["Open source and self-hosted copies", [
-        "Relay is open-source software. Copies that other people run on their own servers are operated by them, not by the operator of this Relay, and these terms do not cover them.",
+        `Relay is open-source software. Copies that other people run on their own servers are operated by them, not by ${operator(o)}, and these terms do not cover them.`,
       ]],
       ["Changes", [
-        "These terms may change. The date at the top shows the latest version. Continuing to use Relay after a change means you accept it.",
+        "These terms may change. The date at the top shows the latest version. Important changes are announced by email to paying customers at least 30 days ahead. Continuing to use Relay after a change means you accept it.",
       ]],
     ],
   });
 
-export const privacyPage = (host: string, baseUrl: string, contactEmail?: string, analytics = false) =>
+export const privacyPage = (o: LegalOpts & { analytics?: boolean }) =>
   legalPage({
-    host,
-    baseUrl,
+    ...o,
     path: "/privacy",
-    contactEmail,
     title: "Privacy policy",
     description: "What Relay stores and why. Relay keeps as little as it can, never calls an AI model with your data, never sells data and shows no ads.",
-    updated: "21 November 2026",
-    intro: `This explains what the Relay service at ${host} stores and why. Relay keeps as little as it can, never calls an AI model with your data, never sells data and shows no ads.`,
+    intro: `This explains what the Relay service at ${o.host}, run by ${operator(o)}, stores and why. Relay keeps as little as it can, never calls an AI model with your data, never sells data and shows no ads.`,
     sections: [
       ["What is stored", [
-        "Forms: their questions and settings. Responses: the answers people submit, the time, and the label of the link used if the creator gave it one (for example \"linkedin\" in a link ending ?src=linkedin), so they can see where responses come from. On lead forms, the creator's status and note for each response. Lead alerts (optional): the address the creator confirmed; each new lead's answers are emailed to it through our email provider (Resend), with the lead's email address as the reply-to. Accounts (hosted mode): your email, an optional name, and a one-way hash of the account key (the key itself is never stored). The email is used to identify your account and to contact you about it.",
+        "Forms: their questions and settings. Responses: the answers people submit, the time, and the label of the link used if the creator gave it one (for example \"linkedin\" in a link ending ?src=linkedin), so they can see where responses come from.",
+        "Lead forms: the creator's status and note for each lead, and leads the creator adds themselves from messages or calls.",
+        "Lead alerts (optional): the address the creator confirmed. Each new lead's answers are emailed to it through our email provider, with the lead's email address as the reply-to so the creator can answer directly.",
+        "Accounts: your email, an optional name, and a one-way hash of the account key (the key itself is never stored). The email is used to identify your account and to contact you about it.",
+        "Paid plans: your plan, its status and the payment provider's reference for your subscription. Card and bank details go to the payment provider, never to Relay.",
         "Connections: assistants you connect, and their sign-in codes and tokens, stored only as one-way hashes.",
         "Request logs record the method, page and result of each request, never query strings or answers. Network addresses are used briefly, in memory, to limit abuse, and are not saved with responses.",
       ]],
       ["Who controls response data", [
-        "Form creators decide what to collect and how to use it, so they are responsible for their respondents' data. The operator of this Relay stores it on their behalf and does not use it for anything else.",
+        `Form creators decide what to collect and how to use it, so they are responsible for their respondents' and leads' data. ${operator(o).replace(/^t/, "T")} stores it on their behalf and does not use it for anything else.`,
       ]],
       ["Services Relay relies on", [
-        "Hosting runs on Vercel and data is stored in a Turso database. Pages load fonts from Google Fonts, and a form's logo loads from the address its creator chose, so those services can see your network address when you open a page.",
-        ...(analytics
+        "Hosting runs on Vercel and data is stored in a Turso database. Lead alerts and confirmation emails go through our email provider. Payments for paid plans go through our payment provider. Pages load fonts from Google Fonts, and a form's logo loads from the address its creator chose, so those services can see your network address when you open a page.",
+        ...(o.analytics
           ? [
-              "The public pages of this site (the home page, use-case pages, terms and privacy) use Vercel Web Analytics to count visits. It sets no cookies and records the page, referrer, country, browser and device type, not who you are. Form pages, review pages and sign-in pages are not counted.",
+              "The public pages of this site (the home page, use-case pages and the legal and contact pages) use Vercel Web Analytics to count visits. It sets no cookies and records the page, referrer, country, browser and device type, not who you are. Form pages, review pages and sign-in pages are not counted.",
             ]
           : []),
         "When you use an AI assistant with Relay, that assistant's own privacy terms apply to what you share with it.",
       ]],
-      ["How long data is kept", [
-        "Forms and responses are kept until the creator or the operator deletes them. Closing a form stops new responses but keeps existing ones.",
+      ["Cookies", [
+        "Relay sets no advertising or tracking cookies.",
       ]],
-      ["Your choices", [
-        "Ask the operator to delete your account and forms, or a form's creator to delete your answers. Exports and deletions can also be done through your assistant or the API.",
+      ["How long data is kept", [
+        "Forms, responses and leads are kept until the creator or the operator deletes them. Closing a form stops new responses but keeps existing ones. Turning alerts off removes the alert address. Billing records are kept as long as tax law requires.",
+      ]],
+      ["Your rights and choices", [
+        "You can ask to see, correct, export or delete the personal data Relay holds about you, and we will answer within 30 days. Creators can also export or delete forms and responses through their assistant or the API. If you answered someone's form, ask its creator first, since they control those answers.",
+      ]],
+      ["Children", [
+        "Relay is meant for businesses and professionals and is not directed at children.",
       ]],
       ["Security", [
         "Data is sent over HTTPS, keys and tokens are stored only as hashes, and access to forms is limited to their owner. No system is perfectly secure; see the terms for the limits of responsibility.",
+      ]],
+      ["Changes", [
+        "This policy may change. The date at the top shows the latest version, and important changes are announced by email to account holders.",
+      ]],
+    ],
+  });
+
+export const refundsPage = (o: LegalOpts) =>
+  legalPage({
+    ...o,
+    path: "/refunds",
+    title: "Cancellation and refund policy",
+    description: "How to cancel a paid Relay plan, what happens when you do, and when you can get a refund.",
+    intro: "You can cancel a paid plan at any time. This page explains how, what happens to your account, and when payments are refunded.",
+    sections: [
+      ["Cancelling", [
+        o.contactEmail
+          ? h`Cancel with the link in your receipt email, or by writing to <a href="mailto:${o.contactEmail}">${o.contactEmail}</a> from your account's email address. There is no cancellation fee.`
+          : "Cancel with the link in your receipt email, or by contacting us. There is no cancellation fee.",
+        "After you cancel, you won't be charged again. Paid features stay on until the end of the period you already paid for, then the account moves to the free plan. Your forms, responses and leads are kept.",
+      ]],
+      ["Refunds", [
+        "New subscriptions: if Relay isn't right for you, ask within 14 days of your first payment and you get a full refund.",
+        "Renewals: monthly and yearly renewals are not refunded, except when you were charged after cancelling, charged twice or charged in error, or where the law requires a refund.",
+        "Refunds go back to the original payment method through our payment provider and usually arrive within 5 to 10 business days, depending on your bank.",
+      ]],
+      ["The free plan", [
+        "The free plan costs nothing and has nothing to cancel. You can ask for your account to be deleted at any time.",
+      ]],
+    ],
+  });
+
+export const contactPage = (o: LegalOpts) =>
+  legalPage({
+    ...o,
+    path: "/contact",
+    title: "Contact",
+    description: "How to reach the people who run Relay about your account, billing, privacy or security.",
+    intro: o.operatorName ? `Relay at ${o.host} is run by ${o.operatorName}.` : `How to reach the people who run Relay at ${o.host}.`,
+    sections: [
+      ["Email", [
+        o.contactEmail
+          ? h`Write to <a href="mailto:${o.contactEmail}">${o.contactEmail}</a> about your account, billing, refunds, privacy requests or a security problem. We usually reply within 2 business days.`
+          : "This Relay hasn't published a contact address yet.",
+      ]],
+      ...(o.operatorName || o.operatorAddress
+        ? ([["Postal address", [[o.operatorName, o.operatorAddress].filter(Boolean).join(", ")]]] as [string, string[]][])
+        : []),
+      ["Answered a form?", [
+        "Your answers belong to the person or business that sent you the form. Contact them about your answers; we can't change or share them.",
+      ]],
+      ["Policies", [
+        h`<a href="/terms">Terms of use</a> · <a href="/privacy">Privacy policy</a> · <a href="/refunds">Cancellation and refund policy</a>`,
       ]],
     ],
   });

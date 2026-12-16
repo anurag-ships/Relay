@@ -130,7 +130,7 @@ export function useCaseJsonLd(baseUrl: string, uc?: UseCase): string {
 
 /** Public, indexable pages. Forms, review pages and sign-in pages are private and stay out. */
 export function sitemapXml(baseUrl: string): string {
-  const paths = ["/", "/for", ...USE_CASES.map((u) => `/for/${u.slug}`), "/terms", "/privacy"];
+  const paths = ["/", "/for", ...USE_CASES.map((u) => `/for/${u.slug}`), "/terms", "/privacy", "/refunds", "/contact"];
   const urls = paths.map((p) => `  <url><loc>${baseUrl}${p}</loc></url>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
 }
@@ -169,7 +169,7 @@ export function llmsTxt(s: SiteInfo): string {
     `- [Home](${s.baseUrl}/): what Relay does and how to start`,
     `- [Source code](${REPO_URL}): MIT licence, setup guide, Docker and Vercel deploy`,
     `- [Agent-forms spec](${s.baseUrl}/spec): how assistants read a Relay form`,
-    `- [Terms](${s.baseUrl}/terms) and [Privacy](${s.baseUrl}/privacy)`,
+    `- [Terms](${s.baseUrl}/terms), [Privacy](${s.baseUrl}/privacy), [Cancellation and refunds](${s.baseUrl}/refunds) and [Contact](${s.baseUrl}/contact)`,
     "",
   ].join("\n");
 }

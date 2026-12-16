@@ -506,4 +506,37 @@ describe("legal pages", () => {
     expect(await (await app.request("/privacy")).text()).toContain("never calls an AI model");
     expect(await (await app.request("/")).text()).toContain('<a href="/privacy">Privacy</a>');
   });
+
+  it("covers paid plans, refunds and contact, naming the operator when set", async () => {
+    const { app } = setup({ contactEmail: "hello@example.com", operatorName: "Studio Nine", operatorAddress: "12 Park Road, Pune 411001, India" });
+    const page = async (path: string) => {
+      const res = await app.request(path);
+      expect(res.status).toBe(200);
+      return res.text();
+    };
+    const terms = await page("/terms");
+    expect(terms).toContain("run by Studio Nine");
+    expect(terms).toContain("renews automatically");
+    expect(terms).toContain('<a href="/refunds">cancellation and refund policy</a>');
+    expect(terms).toContain("at least 30 days before a new price applies");
+    const privacy = await page("/privacy");
+    expect(privacy).toContain("Card and bank details go to the payment provider, never to Relay.");
+    expect(privacy).toContain("within 30 days");
+    const refunds = await page("/refunds");
+    expect(refunds).toContain("within 14 days of your first payment");
+    expect(refunds).toContain("mailto:hello@example.com");
+    const contact = await page("/contact");
+    expect(contact).toContain("Studio Nine, 12 Park Road, Pune 411001, India");
+    expect(contact).toContain("mailto:hello@example.com");
+    expect(contact).not.toContain("<h2>Contact</h2>");
+    const home = await page("/");
+    for (const link of ['<a href="/refunds">Refunds</a>', '<a href="/contact">Contact</a>']) expect(home).toContain(link);
+
+    // Without operator details, the pages still read correctly.
+    const plain = setup();
+    const contactPlain = await (await plain.app.request("/contact")).text();
+    expect(contactPlain).toContain("How to reach the people who run Relay at relay.test.");
+    expect(contactPlain).toContain("hasn&#39;t published a contact address yet");
+    expect(contactPlain).not.toContain("Postal address");
+  });
 });

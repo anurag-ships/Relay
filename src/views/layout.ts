@@ -127,7 +127,7 @@ ${
     : h`<footer class="foot">
   <span>${o.brand?.logoUrl ? "Form made with Relay" : "Forms that travel through conversation · Relay"}</span>
   <span class="mono">${o.host}</span>
-  <span><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></span>
+  <span><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refunds">Refunds</a> · <a href="/contact">Contact</a></span>
 </footer>`
 }
 </body>

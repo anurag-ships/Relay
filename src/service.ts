@@ -663,7 +663,7 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
       if (!mailer) {
         throw new RelayError(
           503,
-          "Email isn't set up on this Relay. Its operator needs to set RELAY_RESEND_API_KEY and RELAY_EMAIL_FROM.",
+          "Email isn't set up on this Relay. Its operator needs to set RELAY_SMTP_URL and RELAY_EMAIL_FROM.",
         );
       }
       const email = cleanText(change.email).toLowerCase();
