@@ -414,6 +414,52 @@ export const notFoundPage = (host: string) =>
 export const errorPage = (host: string, heading: string, lede: string) =>
   resultPage({ host, title: `${heading} · Relay`, eyebrow: "Something went wrong", heading, lede, icon: icons.alert, tone: "neutral" });
 
+/**
+ * Lead alert links. GET shows a button and only the POST acts, so mail scanners that open
+ * links on their own can't confirm or stop alerts.
+ */
+export function alertLinkPage(o: { host: string; kind: "confirm" | "off"; token: string; done?: { email: string | null } | null }): string {
+  const confirm = o.kind === "confirm";
+  if (o.done === null) {
+    return resultPage({
+      host: o.host,
+      title: "Link expired · Relay",
+      eyebrow: "Lead alerts",
+      heading: confirm ? "This link has expired or was already used." : "This link no longer works.",
+      lede: confirm
+        ? "Ask your assistant to turn on email alerts again and use the newest email."
+        : "Alerts for this address may already be off. You can also ask your assistant to turn email alerts off.",
+      icon: icons.info,
+      tone: "neutral",
+    });
+  }
+  if (o.done) {
+    return resultPage({
+      host: o.host,
+      title: `${confirm ? "Alerts on" : "Alerts off"} · Relay`,
+      eyebrow: "Lead alerts",
+      heading: confirm ? "Lead alerts are on." : "Lead alerts are off.",
+      lede: confirm
+        ? h`${o.done.email ?? "This address"} gets an email for each new lead on your lead forms.`
+        : h`${o.done.email ?? "This address"} won't get any more lead alerts.`,
+      icon: icons.check,
+    });
+  }
+  return resultPage({
+    host: o.host,
+    title: `${confirm ? "Confirm lead alerts" : "Stop lead alerts"} · Relay`,
+    eyebrow: "Lead alerts",
+    heading: confirm ? "Send lead alerts to this address?" : "Stop lead alerts?",
+    lede: confirm ? "You'll get an email each time a new lead fills in one of your lead forms." : "This address won't get any more lead alerts.",
+    icon: icons.info,
+    tone: "neutral",
+    actions: h`<form class="actions" method="post" action="/alerts/${o.kind}">
+  <input type="hidden" name="t" value="${o.token}">
+  <button class="btn btn-primary" type="submit">${confirm ? "Turn on alerts" : "Stop alerts"}</button>
+</form>`,
+  });
+}
+
 export const rateLimitedPage = (host: string) =>
   resultPage({
     host,
@@ -834,7 +880,7 @@ export const privacyPage = (host: string, baseUrl: string, contactEmail?: string
     intro: `This explains what the Relay service at ${host} stores and why. Relay keeps as little as it can, never calls an AI model with your data, never sells data and shows no ads.`,
     sections: [
       ["What is stored", [
-        "Forms: their questions and settings. Responses: the answers people submit, the time, and the label of the link used if the creator gave it one (for example \"linkedin\" in a link ending ?src=linkedin), so they can see where responses come from. Accounts (hosted mode): your email, an optional name, and a one-way hash of the account key (the key itself is never stored). The email is used to identify your account and to contact you about it.",
+        "Forms: their questions and settings. Responses: the answers people submit, the time, and the label of the link used if the creator gave it one (for example \"linkedin\" in a link ending ?src=linkedin), so they can see where responses come from. On lead forms, the creator's status and note for each response. Lead alerts (optional): the address the creator confirmed; each new lead's answers are emailed to it through our email provider (Resend), with the lead's email address as the reply-to. Accounts (hosted mode): your email, an optional name, and a one-way hash of the account key (the key itself is never stored). The email is used to identify your account and to contact you about it.",
         "Connections: assistants you connect, and their sign-in codes and tokens, stored only as one-way hashes.",
         "Request logs record the method, page and result of each request, never query strings or answers. Network addresses are used briefly, in memory, to limit abuse, and are not saved with responses.",
       ]],

@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import type { Config } from "./config.js";
 import { RelayError } from "./errors.js";
 import { mcpRoutes } from "./mcp/http.js";
+import { alertRoutes } from "./routes/alerts.js";
 import { apiRoutes } from "./routes/api.js";
 import { claudeRoutes } from "./routes/claude.js";
 import { cleanRoutes } from "./routes/clean.js";
@@ -168,6 +169,7 @@ export function createApp(relay: Relay, config: Config) {
   app.route("/", reviewRoutes(deps));
   app.route("/", claudeRoutes(deps));
   app.route("/", apiRoutes(deps));
+  app.route("/", alertRoutes(deps));
   app.route("/", exportRoutes(deps));
   app.route("/", oauthRoutes(deps));
   app.route("/", mcpRoutes(deps));

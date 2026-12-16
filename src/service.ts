@@ -2,11 +2,13 @@ import crypto from "node:crypto";
 import { ASSISTANTS } from "./assistants.js";
 import { reviewLinkTemplate } from "./clean.js";
 import { exportFilename, responsesCsv } from "./export.js";
+import type { Mailer } from "./email.js";
 import { makeQueries, type DB, type ResponseRow } from "./db.js";
 import { notFound, RelayError } from "./errors.js";
 import {
   cleanText,
   isChoice,
+  EMAIL_RE,
   isNumeric,
   LEAD_STATUSES,
   LIMITS,
@@ -95,6 +97,8 @@ export interface HostingOptions {
   hosted?: boolean;
   monthlyResponses?: number;
   contactEmail?: string;
+  /** Sends lead alerts and address confirmations. Without it, alerts can't be turned on. */
+  mailer?: Mailer;
 }
 
 /** Start of the current calendar month (UTC) and of the next, in unix seconds. */
@@ -126,6 +130,7 @@ export function parseSince(value: string): number {
   }
   return Math.floor(ms / 1000);
 }
+const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 const now = () => Math.floor(Date.now() / 1000);
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
@@ -164,6 +169,19 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
     const out = Object.fromEntries(LEAD_STATUSES.map((st) => [st, 0])) as Record<LeadStatus, number>;
     for (const r of await q.statusCounts(formId)) if (r.status in out) out[r.status as LeadStatus] = Number(r.n);
     return out;
+  }
+  /** Where lead alerts stand for an account, with an optional sentence about what just changed. */
+  async function alertStatus(owner: string, message?: string) {
+    const row = await q.alertGet(owner);
+    const pending = row?.pending_email && Number(row.confirm_expires) >= now() ? row.pending_email : null;
+    return {
+      available: Boolean(hosting.mailer),
+      on: Boolean(row?.email),
+      email: row?.email ?? null,
+      waiting_for_confirmation: pending,
+      sends_for: "new responses on lead forms (not leads added with add_lead)",
+      ...(message && { message }),
+    };
   }
   const host = new URL(baseUrl).host;
   const monthlyLimit = hosting.monthlyResponses ?? 250;
@@ -629,6 +647,100 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
         answers: JSON.parse(r.answers) as Answers,
       }));
       return { filename: exportFilename(form.title), count: rows.length, csv: responsesCsv(form.fields, rows, { lead }) };
+    },
+
+    /**
+     * Lead alerts by email. No arguments: where they stand. { email }: send a confirmation link to
+     * that address (at most 3 a day); alerts start once it is clicked. { off: true }: stop them.
+     */
+    async emailAlerts(change: { email?: string | null; off?: boolean } = {}, owner: string = OPERATOR) {
+      if (change.off) {
+        await q.alertOff(owner, now());
+        return alertStatus(owner, "Email alerts are off.");
+      }
+      if (change.email == null || change.email === "") return alertStatus(owner);
+      const mailer = hosting.mailer;
+      if (!mailer) {
+        throw new RelayError(
+          503,
+          "Email isn't set up on this Relay. Its operator needs to set RELAY_RESEND_API_KEY and RELAY_EMAIL_FROM.",
+        );
+      }
+      const email = cleanText(change.email).toLowerCase();
+      if (!EMAIL_RE.test(email) || email.length > 254) throw new RelayError(400, "That doesn't look like an email address. Use one like name@example.com.");
+      const current = await q.alertGet(owner);
+      if (current?.email === email) return alertStatus(owner, `Alerts already go to ${email}.`);
+      const day = Math.floor(now() / 86400);
+      if (current && current.sends_day === day && current.sends_count >= 3) {
+        throw new RelayError(429, "Three confirmation emails have been sent today. Try again tomorrow.");
+      }
+      const token = crypto.randomBytes(24).toString("base64url");
+      await q.alertPending(owner, email, sha256(token), now() + 86400, day, now());
+      const sent = await mailer.send({
+        to: email,
+        subject: "Confirm lead alerts from Relay",
+        text: [
+          "Someone asked Relay to email this address each time a new lead fills in one of their lead forms.",
+          "",
+          "To start the alerts, open this link and press the button:",
+          `${baseUrl}/alerts/confirm?t=${token}`,
+          "",
+          "The link works for 24 hours. If you didn't ask for this, ignore this email and nothing will be sent.",
+        ].join("\n"),
+      });
+      if (!sent) throw new RelayError(503, "The confirmation email couldn't be sent. Try again in a few minutes.");
+      return alertStatus(owner, `Sent a confirmation link to ${email}. Alerts start once it's opened (within 24 hours).`);
+    },
+
+    /** The confirmation link was opened and its button pressed. Returns the address, or null if the link is no good. */
+    async confirmAlerts(token: string): Promise<string | null> {
+      const row = token ? await q.alertByConfirmHash(sha256(token)) : undefined;
+      if (!row || !row.pending_email || Number(row.confirm_expires) < now()) return null;
+      await q.alertConfirm(row.owner_id, crypto.randomBytes(24).toString("base64url"), now());
+      return row.pending_email;
+    },
+
+    /** The turn-off link in an alert. Returns the address that stops getting alerts, or null. */
+    async alertsOffByLink(token: string): Promise<string | null> {
+      const row = token ? await q.alertByOffToken(token) : undefined;
+      if (!row) return null;
+      await q.alertOff(row.owner_id, now());
+      return row.email;
+    },
+
+    /** Email the creator about a new lead on a lead form, if they turned alerts on. Never throws. */
+    async sendLeadAlert(form: StoredForm, lead: { source: string | null; answers: Answers }): Promise<void> {
+      if (!form.settings.lead_form || !hosting.mailer) return;
+      try {
+        const row = await q.alertGet(form.owner);
+        if (!row?.email || !row.off_token) return;
+        const who = whoIs(form.fields, lead.answers);
+        const emailField = form.fields.find((f) => f.type === "email" && typeof lead.answers[f.id] === "string");
+        const replyTo = emailField ? (lead.answers[emailField.id] as string) : undefined;
+        const lines = form.fields
+          .filter((f) => lead.answers[f.id] !== undefined)
+          .map((f) => {
+            const v = lead.answers[f.id]!;
+            return `${f.label}\n${Array.isArray(v) ? v.join(", ") : String(v)}\n`;
+          });
+        await hosting.mailer.send({
+          to: row.email,
+          subject: `New lead${who ? `: ${clip(who, 60)}` : ""} (${clip(form.title, 60)})`,
+          replyTo,
+          unsubscribeUrl: `${baseUrl}/alerts/off?t=${row.off_token}`,
+          text: [
+            `New lead on "${form.title}"${lead.source ? ` via ${lead.source}` : ""}.`,
+            "",
+            ...lines,
+            replyTo ? "Reply to this email to answer them directly." : "They didn't leave an email address.",
+            'When you have, tell your assistant "mark them as replied". Ask "who should I reply to today?" to see everyone waiting.',
+            "",
+            `Stop these alerts: ${baseUrl}/alerts/off?t=${row.off_token}`,
+          ].join("\n"),
+        });
+      } catch (err) {
+        console.warn(`lead alert: skipped (${(err as Error).message})`);
+      }
     },
 
     /**

@@ -78,6 +78,18 @@ export function apiRoutes({ relay, config }: Deps) {
 
   r.get("/api/forms", async (c) => c.json(await relay.listForms(c.get("account"))));
 
+  // Lead alerts by email: GET where they stand; POST { email } to confirm an address, { off: true } to stop.
+  r.get("/api/email-alerts", async (c) => c.json(await relay.emailAlerts({}, c.get("account"))));
+  r.post("/api/email-alerts", async (c) => {
+    let body: { email?: unknown; off?: unknown };
+    try {
+      body = await c.req.json();
+    } catch {
+      throw new RelayError(400, "Send { email } or { off: true } as a JSON body.");
+    }
+    return c.json(await relay.emailAlerts({ email: typeof body.email === "string" ? body.email : undefined, off: body.off === true }, c.get("account")));
+  });
+
   // Who to reply to today, across lead forms (or ?form_id= one of them).
   r.get("/api/follow-ups", async (c) => {
     const num = (k: string) => (c.req.query(k) ? Number(c.req.query(k)) : undefined);

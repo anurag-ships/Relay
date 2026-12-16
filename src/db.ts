@@ -60,7 +60,31 @@ const SCHEMA = [
     form_id  TEXT PRIMARY KEY REFERENCES forms(id) ON DELETE CASCADE,
     last_seq INTEGER NOT NULL
   )`,
+  // Lead alerts: one confirmed address per account. A new address waits in pending_email until
+  // its owner clicks the confirmation link, so alerts never go to an address nobody confirmed.
+  `CREATE TABLE IF NOT EXISTS alert_emails (
+    owner_id        TEXT PRIMARY KEY,           -- account id, or 'owner' for the operator
+    email           TEXT,                       -- confirmed address alerts go to; null until confirmed
+    pending_email   TEXT,                       -- address waiting for confirmation
+    confirm_hash    TEXT UNIQUE,                -- sha256 of the confirmation token
+    confirm_expires INTEGER,
+    off_token       TEXT UNIQUE,                -- in every alert's turn-off link; only turns alerts off
+    sends_day       INTEGER NOT NULL DEFAULT 0, -- UTC day number of the confirmation emails counted below
+    sends_count     INTEGER NOT NULL DEFAULT 0,
+    updated_at      INTEGER NOT NULL
+  )`,
 ];
+
+export interface AlertRow {
+  owner_id: string;
+  email: string | null;
+  pending_email: string | null;
+  confirm_hash: string | null;
+  confirm_expires: number | null;
+  off_token: string | null;
+  sends_day: number;
+  sends_count: number;
+}
 
 export function openDb(url: string, authToken?: string): DB {
   if (url.startsWith("file:")) {
@@ -252,6 +276,39 @@ export function makeQueries(db: DB) {
            FROM responses WHERE form_id IN (${formIds.map(() => "?").join(", ")}) AND submitted_at >= ?
           GROUP BY source ORDER BY won DESC, n DESC, source`,
         [...formIds, since],
+      ),
+
+    alertGet: (owner: string) => one<AlertRow>(`SELECT * FROM alert_emails WHERE owner_id = ?`, [owner]),
+
+    /** Start confirming a new address; the confirmed one (if any) keeps getting alerts meanwhile. */
+    alertPending: (owner: string, email: string, confirmHash: string, expires: number, day: number, at: number) =>
+      run(
+        `INSERT INTO alert_emails (owner_id, pending_email, confirm_hash, confirm_expires, sends_day, sends_count, updated_at)
+              VALUES (?, ?, ?, ?, ?, 1, ?)
+         ON CONFLICT(owner_id) DO UPDATE SET pending_email = excluded.pending_email, confirm_hash = excluded.confirm_hash,
+              confirm_expires = excluded.confirm_expires,
+              sends_count = CASE WHEN sends_day = excluded.sends_day THEN sends_count + 1 ELSE 1 END,
+              sends_day = excluded.sends_day, updated_at = excluded.updated_at`,
+        [owner, email, confirmHash, expires, day, at],
+      ),
+
+    alertByConfirmHash: (hash: string) => one<AlertRow>(`SELECT * FROM alert_emails WHERE confirm_hash = ?`, [hash]),
+
+    alertConfirm: (owner: string, offToken: string, at: number) =>
+      run(
+        `UPDATE alert_emails SET email = pending_email, pending_email = NULL, confirm_hash = NULL, confirm_expires = NULL,
+                off_token = ?, updated_at = ? WHERE owner_id = ? AND pending_email IS NOT NULL`,
+        [offToken, at, owner],
+      ),
+
+    alertByOffToken: (token: string) => one<AlertRow>(`SELECT * FROM alert_emails WHERE off_token = ?`, [token]),
+
+    /** Turn alerts off and forget the addresses; the daily confirmation count stays. */
+    alertOff: (owner: string, at: number) =>
+      run(
+        `UPDATE alert_emails SET email = NULL, pending_email = NULL, confirm_hash = NULL, confirm_expires = NULL, off_token = NULL,
+                updated_at = ? WHERE owner_id = ?`,
+        [at, owner],
       ),
 
     /** Leads per status; a null status counts as new. */

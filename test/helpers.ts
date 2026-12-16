@@ -1,4 +1,5 @@
 import { createApp } from "../src/create-app.js";
+import { mailerFor } from "../src/email.js";
 import { loadConfig } from "../src/config.js";
 import { openDb } from "../src/db.js";
 import { createRelay } from "../src/service.js";
@@ -12,7 +13,7 @@ export function setup(overrides: Partial<ReturnType<typeof loadConfig>> = {}) {
     ...overrides,
   };
   const db = openDb(":memory:");
-  const relay = createRelay(db, config.baseUrl, { hosted: config.hosted, monthlyResponses: config.monthlyResponses, contactEmail: config.contactEmail });
+  const relay = createRelay(db, config.baseUrl, { hosted: config.hosted, monthlyResponses: config.monthlyResponses, contactEmail: config.contactEmail, mailer: mailerFor(config) });
   const app = createApp(relay, config);
   return { app, relay, db, config };
 }

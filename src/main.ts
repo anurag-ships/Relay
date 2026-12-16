@@ -1,5 +1,6 @@
 /* Local / self-hosted entry point: a long-running Node server.
    On Vercel, src/index.ts is used instead. */
+import { mailerFor } from "./email.js";
 import { serve } from "@hono/node-server";
 import { loadConfig, loadDotEnv } from "./config.js";
 import { createApp } from "./create-app.js";
@@ -9,7 +10,7 @@ import { createRelay } from "./service.js";
 loadDotEnv();
 const config = loadConfig();
 const db = openDb(config.dbUrl, config.dbAuthToken);
-const relay = createRelay(db, config.baseUrl, { hosted: config.hosted, monthlyResponses: config.monthlyResponses, contactEmail: config.contactEmail });
+const relay = createRelay(db, config.baseUrl, { hosted: config.hosted, monthlyResponses: config.monthlyResponses, contactEmail: config.contactEmail, mailer: mailerFor(config) });
 
 try {
   await relay.ready();

@@ -26,6 +26,10 @@ export interface Config {
   onVercel: boolean;
   /** Vercel Web Analytics on public pages (home, use cases, legal). Opt-in, and only on Vercel. */
   analytics: boolean;
+  /** Resend API key for lead alerts. Unset means no email is ever sent. */
+  resendApiKey?: string;
+  /** Sender of lead alerts, e.g. "Relay <alerts@yourdomain.com>" on a domain verified with Resend. */
+  emailFrom?: string;
 }
 
 /** Load KEY=value pairs from ./.env if present. Real environment variables win. */
@@ -70,6 +74,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     contactEmail: env.RELAY_CONTACT_EMAIL?.trim() || undefined,
     onVercel,
     analytics: onVercel && flag(env.RELAY_ANALYTICS, false),
+    resendApiKey: env.RELAY_RESEND_API_KEY?.trim() || undefined,
+    emailFrom: env.RELAY_EMAIL_FROM?.trim() || undefined,
   };
 }
 

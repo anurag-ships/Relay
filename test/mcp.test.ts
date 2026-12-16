@@ -19,11 +19,11 @@ async function connect() {
 }
 
 describe("MCP tools", () => {
-  it("exposes exactly the eleven creator tools", async () => {
+  it("exposes exactly the twelve creator tools", async () => {
     const { client } = await connect();
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ["close_form", "create_form", "export_responses", "get_form", "get_responses", "list_forms", "summarize_responses", "update_form", "update_lead", "add_lead", "follow_ups"].sort(),
+      ["close_form", "create_form", "export_responses", "get_form", "get_responses", "list_forms", "summarize_responses", "update_form", "update_lead", "add_lead", "follow_ups", "email_alerts"].sort(),
     );
     for (const t of tools) expect(t.description!.length).toBeGreaterThan(80);
   });
@@ -85,7 +85,7 @@ describe("/mcp over HTTP", () => {
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { result: { tools: unknown[] } };
-    expect(body.result.tools).toHaveLength(11);
+    expect(body.result.tools).toHaveLength(12);
   });
 });
 

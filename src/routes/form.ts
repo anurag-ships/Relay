@@ -83,6 +83,8 @@ export function formRoutes({ relay, config }: Deps) {
       if (!config.hosted || result.form.owner === OPERATOR) {
         await sendResponseWebhook(config, result.form, { id: result.response_id, submitted_at: result.submitted_at, source: result.source, answers: result.answers });
       }
+      // Lead forms: email the creator if they turned alerts on (also capped, at 4 seconds).
+      await relay.sendLeadAlert(result.form, { source: result.source, answers: result.answers });
       return c.redirect(thanks, 303);
     },
   );
