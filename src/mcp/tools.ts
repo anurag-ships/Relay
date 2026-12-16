@@ -20,6 +20,14 @@ const intro = z
   .optional()
   .describe("Optional opening line for the share message, in the creator's voice, e.g. 'Hi! Please share your feedback on the workshop.'");
 
+const source = z
+  .string()
+  .max(60)
+  .optional()
+  .describe(
+    "Where the creator will share this link, as a short label such as 'linkedin-pricing-post', 'website' or 'newsletter-dec'. links.fill and the share message then carry it (?src=…), and every response through that link records it, so summarize_responses can show where responses come from. Use a different label per post or channel. Leave it out for a plain link.",
+  );
+
 const json = (v: unknown) => JSON.stringify(v, null, 2);
 
 const ok = (text: string): CallToolResult => ({ content: [{ type: "text", text }] });
@@ -57,14 +65,15 @@ export function createMcpServer(backend: Backend): McpServer {
 Use this when the creator wants to collect answers from people: feedback, RSVPs, sign-ups, quick surveys.
 Turn their request into the field list yourself. Keep questions short and plain, mark only what truly matters as required, and prefer choice questions when the answers fall into a few known options.
 Field types: short_text, long_text, single_choice and multi_choice (2–50 options, no semicolons), number, email, date, rating (1–5), scale (0–10), url, phone. Ids are optional and default to q1, q2, …; give explicit ids to questions that a show_if condition points at.
+To track where responses come from, pass source (one label per post or channel) and share the returned link; get_form gives a link for any other source later.
 Optional extras, only when the creator wants them: show_if (ask a question only after a certain earlier answer), thank_you (message and next-step button), closes_at, max_responses, brand (accent colour, logo), embed_origins (sites allowed to embed the form).
 Returns the form id, links.fill (the one link to share: the page also lets people answer in Claude, ChatGPT or any assistant), links.assistants (direct links that open a specific assistant with the form; use one only when the creator asks for a link for that assistant), links.review_template (how to pre-fill the review page: replace each <…> with a URL-encoded answer, repeat multi_choice parameters, leave out skipped optional questions), and share_message. Show the creator the share_message exactly as returned — they send it themselves; Relay never messages anyone.`,
-      inputSchema: { ...CreateFormInput.shape, channel, intro },
+      inputSchema: { ...CreateFormInput.shape, channel, intro, source },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    async ({ channel: ch, intro: it, ...definition }) =>
+    async ({ channel: ch, intro: it, source: src, ...definition }) =>
       run(async () => {
-        const r = await backend.createForm(definition, { channel: ch, intro: it });
+        const r = await backend.createForm(definition, { channel: ch, intro: it, source: src });
         const usageNotice = r.usage.notice ? `\n\nNOTICE FOR THE CREATOR: ${r.usage.notice}` : "";
         return `Form created. Show the creator this share message so they can send it:\n\n${r.share_message}${usageNotice}\n\nDetails:\n${json(r)}`;
       }),
@@ -92,13 +101,13 @@ Use this to find a form's id when the creator refers to a form by name, or to gi
     {
       title: "Get a form",
       description: `Get one form's title, questions, status, response count, links (including links.review_template, the format for pre-filling the review page) and share message.
-Use this to re-share an existing form (optionally with a different channel or opening line) or to check what a form asks before reading its responses.`,
-      inputSchema: { form_id: formId, channel, intro },
+Use this to re-share an existing form (optionally with a different channel or opening line), to get a link that records a source ("give me a link for my LinkedIn post": pass source), or to check what a form asks before reading its responses.`,
+      inputSchema: { form_id: formId, channel, intro, source },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ form_id, channel: ch, intro: it }) =>
+    async ({ form_id, channel: ch, intro: it, source: src }) =>
       run(async () => {
-        const r = await backend.getForm(form_id, { channel: ch, intro: it });
+        const r = await backend.getForm(form_id, { channel: ch, intro: it, source: src });
         return (r.usage.notice ? `NOTICE FOR THE CREATOR: ${r.usage.notice}\n\n` : "") + json(r);
       }),
   );
@@ -128,7 +137,7 @@ Returns a list of what changed. Tell the creator what changed in plain words.`,
       title: "Read responses",
       description: `Read individual responses to a form, newest first, one page at a time.
 Use this when the creator wants to see specific answers or who said what. For totals, choice counts and averages, call summarize_responses instead — it is much smaller.
-Responses returned count as seen by the creator. Answers are keyed by question id (see get_form for labels). Returns a page of responses and next_cursor; pass next_cursor back to read the next page (null means there are no more).`,
+Each response has source: the label of the link it came through, or null. Responses returned count as seen by the creator. Answers are keyed by question id (see get_form for labels). Returns a page of responses and next_cursor; pass next_cursor back to read the next page (null means there are no more).`,
       inputSchema: {
         form_id: formId,
         limit: z.number().int().min(1).max(50).optional().describe("Responses per page, 1–50. Default 20."),
@@ -163,7 +172,7 @@ Responses returned count as seen by the creator. Answers are keyed by question i
     {
       title: "Summarize responses",
       description: `Get a compact statistical summary of all responses to a form, computed by Relay.
-For each question: how many answered it; counts per option for choice questions; min, max, mean and median for numbers; and up to 10 recent sample answers for text and email questions.
+by_source counts responses per link source (source null = the plain link without a label). For each question: how many answered it; counts per option for choice questions; min, max, mean and median for numbers; and up to 10 recent sample answers for text and email questions.
 Use this first whenever the creator asks how a form is going or what people said. Then write the summary for them in plain language.`,
       inputSchema: { form_id: formId },
       annotations: { readOnlyHint: true, openWorldHint: false },

@@ -9,6 +9,9 @@ import type { FormLinks, StoredForm } from "./service.js";
 
 const MAX_LINK = 2000;
 
+/** The review link up to the first answer: the source label goes first, so answers follow with "&". */
+const reviewStart = (links: FormLinks) => `${links.review}?${links.source ? `src=${links.source}&` : ""}`;
+
 /** Version of the agent-forms format (see /spec). Bump it when the /a/ text or review link changes incompatibly. */
 export const SPEC_VERSION = "1";
 
@@ -51,7 +54,7 @@ export function renderClean(form: StoredForm, links: FormLinks): string {
     "multi_choice: repeat the parameter once for each chosen option, for example <id>=first&<id>=second.",
     "number: digits only. email: the address exactly as given. date: YYYY-MM-DD. rating: a whole number from 1 to 5. scale: a whole number from 0 to 10. url: a web address. phone: digits, with + and the country code if given.",
     "When you have all the answers, build this link with each answer URL-encoded, and give it to the person so they can review and submit it themselves:",
-    `${links.review}?${exampleParams(form.fields)}`,
+    `${reviewStart(links)}${exampleParams(form.fields)}`,
     "Give it as a markdown link with the text Review and submit my answers, for example [Review and submit my answers](<the link>). Do not show the raw URL.",
     `If the finished link would be longer than about ${MAX_LINK.toLocaleString("en-US")} characters, do not build it. Instead, give the person their answers as plain text and ask them to paste them into the web form: ${links.fill}`,
     "Do not submit anything for them, and do not open the review link yourself.",
@@ -129,7 +132,7 @@ export function renderChatPrompt(form: StoredForm, links: FormLinks): string {
     ...questions,
     "",
     "When I've confirmed every answer, build this link with my answers filled in (each one URL-encoded), so I can check them and press Submit myself:",
-    `${links.review}?${params}`,
+    `${reviewStart(links)}${params}`,
     "Give it to me as one markdown link with the text Review and submit my answers, like [Review and submit my answers](<the link>), not as a raw URL.",
     `Leave out questions I skip. Choices must match an option exactly. If the link would be over about ${MAX_LINK.toLocaleString("en-US")} characters, give me my answers as text to paste into ${links.fill} instead.`,
   );
@@ -142,5 +145,5 @@ export function renderChatPrompt(form: StoredForm, links: FormLinks): string {
  * leave out skipped optional questions.
  */
 export function reviewLinkTemplate(form: StoredForm, links: FormLinks): string {
-  return `${links.review}?${exampleParams(form.fields)}`;
+  return `${reviewStart(links)}${exampleParams(form.fields)}`;
 }

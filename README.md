@@ -116,6 +116,7 @@ The SQLite file lives at `/data/relay.db` on the volume. **Back it up.** To use 
 - **Branding:** `brand.accent` (#RRGGBB, adjusted for readability) and `brand.logo_url`.
 - **Embedding:** `embed_origins: ["https://example.com"]` lets those sites show the form in an iframe; `get_form` returns `links.embed_code`. Every other site is still refused.
 - **Editing:** `update_form` keeps the link and refuses changes that would make existing answers misleading.
+- **Where responses come from:** ask for a link per post or channel (`source: "linkedin-pricing-post"`) and each response records it (`?src=…`), including answers made through ChatGPT or Claude. `summarize_responses` counts responses per source.
 - **Export and events:** CSV export, and an optional webhook for every new response.
 
 ## Connecting Claude
@@ -161,10 +162,10 @@ With `RELAY_URL` set, the local program holds the key and calls your hosted API.
 | --- | --- |
 | `create_form` | Validates a field list Claude drafted, saves it, returns the form link, direct links per assistant (Claude, ChatGPT), the review link template and the share message |
 | `list_forms` | Every form with status, response count and how many responses are new since the creator last looked |
-| `get_form` | One form's questions, status, links and share message (WhatsApp or email) |
+| `get_form` | One form's questions, status, links and share message (WhatsApp or email); pass `source` for a link that records where it was shared |
 | `update_form` | Edits the title, description or questions; the link stays the same. Refuses changes that would make existing answers misleading (a new type, removing a chosen option) |
 | `get_responses` | A page of responses (max 50), newest first, with a cursor; `since` for those from a date or time on; or `only_new` for just the unseen ones, oldest first |
-| `summarize_responses` | Choice counts, number stats, and up to 10 sample text answers per question |
+| `summarize_responses` | Responses per link source, choice counts, number stats, and up to 10 sample text answers per question |
 | `export_responses` | A CSV download link (opens in Excel or Sheets) that works for 15 minutes without the key |
 | `close_form` | Stops new responses |
 
@@ -186,7 +187,7 @@ Public: `GET /f/:id` (send `Accept: text/plain` for the agent version) · `POST 
 
 OAuth for MCP connectors: `GET /.well-known/oauth-protected-resource[/mcp]` · `GET /.well-known/oauth-authorization-server` · `POST /oauth/register` · `GET|POST /oauth/authorize` · `POST /oauth/token` · `POST /oauth/revoke`
 
-Creator API (Bearer key): `POST /api/forms` · `GET /api/forms` · `GET /api/forms/:id` · `PUT /api/forms/:id` · `GET /api/forms/:id/responses?limit=&cursor=&only_new=1&since=` · `GET /api/forms/:id/responses.csv` · `POST /api/forms/:id/export-link` · `GET /api/forms/:id/summary` · `POST /api/forms/:id/close` · `DELETE /api/forms/:id`
+Creator API (Bearer key): `POST /api/forms` · `GET /api/forms` · `GET /api/forms/:id?source=` · `PUT /api/forms/:id` · `GET /api/forms/:id/responses?limit=&cursor=&only_new=1&since=` · `GET /api/forms/:id/responses.csv` · `POST /api/forms/:id/export-link` · `GET /api/forms/:id/summary` · `POST /api/forms/:id/close` · `DELETE /api/forms/:id`
 
 ## Configuration
 

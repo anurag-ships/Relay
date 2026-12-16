@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { closedPage, notFoundPage, reviewPage } from "../views/pages.js";
+import { sourceParam } from "../service.js";
 import { toRaw, type Deps } from "./deps.js";
 
 /**
@@ -15,7 +16,9 @@ export function reviewRoutes({ relay }: Deps) {
 
     const query = toRaw(c.req.queries());
     const known = new Set(form.fields.map((f) => f.id));
-    const ignored = Object.keys(query).filter((k) => !known.has(k));
+    // ?src= is the link's source label, not an answer (unless the form has a question with that id).
+    const source = sourceParam(form, c.req.query("src"));
+    const ignored = Object.keys(query).filter((k) => !known.has(k) && k !== "src");
     const raw = Object.fromEntries(Object.entries(query).filter(([k]) => known.has(k)));
 
     const result = relay.validate(form, raw);
@@ -26,7 +29,7 @@ export function reviewRoutes({ relay }: Deps) {
         )
       : raw;
 
-    const editParams = new URLSearchParams();
+    const editParams = new URLSearchParams(source ? { src: source } : {});
     for (const [k, list] of Object.entries(values)) for (const v of list) editParams.append(k, v);
     const qs = editParams.toString();
 
@@ -37,6 +40,7 @@ export function reviewRoutes({ relay }: Deps) {
         values,
         errors: result.ok ? {} : result.errors,
         ignored,
+        source,
         editHref: `/f/${form.id}${qs ? `?${qs}` : ""}`,
       }),
     );

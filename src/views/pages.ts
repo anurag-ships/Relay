@@ -159,7 +159,7 @@ export function formPage(o: {
   <div class="assist" role="group" aria-labelledby="assist-label">
     <p class="assist-label" id="assist-label">${icons.chat}<span>Prefer a chat? Your assistant can draft answers from what it knows about you.</span></p>
     <div class="assist-row">
-      ${Object.entries(ASSISTANTS).map(([key, a]) => h`<a class="chip" href="/c/${form.id}/${key}" rel="noreferrer"${newTab(o.embed)}>${a.name}</a>`)}
+      ${Object.entries(ASSISTANTS).map(([key, a]) => h`<a class="chip" href="/c/${form.id}/${key}${o.links.source ? `?src=${o.links.source}` : ""}" rel="noreferrer"${newTab(o.embed)}>${a.name}</a>`)}
       <details class="assist-other">
         <summary class="chip">Other assistant</summary>
         <label class="fine" for="relay-message">Paste this into any assistant:</label>
@@ -183,6 +183,7 @@ ${
   <div class="questions">
     ${form.fields.map((f, i) => fieldBlock(f, i, o.values[f.id] ?? [], errors[f.id], form.fields))}
   </div>
+  ${o.links.source ? h`<input type="hidden" name="_src" value="${o.links.source}">` : ""}
   ${honeypot}
   <div class="actions">
     <button class="btn btn-primary" type="submit">Submit response ${icons.arrow}</button>
@@ -225,6 +226,8 @@ export function reviewPage(o: {
   values: Values;
   errors: Errors;
   ignored: string[];
+  /** The link's source label, carried into the submission. */
+  source?: string | null;
   editHref: string;
 }): string {
   const { form, errors } = o;
@@ -269,6 +272,7 @@ ${
   valid
     ? h`<form method="post" action="/f/${form.id}/submit" accept-charset="utf-8">
   ${shown.flatMap((f) => (o.values[f.id] ?? []).map((v) => h`<input type="hidden" name="${f.id}" value="${v}">`))}
+  ${o.source ? h`<input type="hidden" name="_src" value="${o.source}">` : ""}
   ${honeypot}
   <div class="actions">
     <button class="btn btn-primary" type="submit">${icons.check} Submit these answers</button>
@@ -830,7 +834,7 @@ export const privacyPage = (host: string, baseUrl: string, contactEmail?: string
     intro: `This explains what the Relay service at ${host} stores and why. Relay keeps as little as it can, never calls an AI model with your data, never sells data and shows no ads.`,
     sections: [
       ["What is stored", [
-        "Forms: their questions and settings. Responses: the answers people submit. Accounts (hosted mode): your email, an optional name, and a one-way hash of the account key (the key itself is never stored). The email is used to identify your account and to contact you about it.",
+        "Forms: their questions and settings. Responses: the answers people submit, the time, and the label of the link used if the creator gave it one (for example \"linkedin\" in a link ending ?src=linkedin), so they can see where responses come from. Accounts (hosted mode): your email, an optional name, and a one-way hash of the account key (the key itself is never stored). The email is used to identify your account and to contact you about it.",
         "Connections: assistants you connect, and their sign-in codes and tokens, stored only as one-way hashes.",
         "Request logs record the method, page and result of each request, never query strings or answers. Network addresses are used briefly, in memory, to limit abuse, and are not saved with responses.",
       ]],

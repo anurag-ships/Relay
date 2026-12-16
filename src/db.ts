@@ -24,7 +24,8 @@ const SCHEMA = [
     id           TEXT PRIMARY KEY,
     form_id      TEXT NOT NULL REFERENCES forms(id) ON DELETE CASCADE,
     answers      TEXT NOT NULL,             -- JSON object keyed by field id
-    submitted_at INTEGER NOT NULL           -- unix seconds
+    submitted_at INTEGER NOT NULL,          -- unix seconds
+    source       TEXT                       -- label of the link it came through (?src=), or null
   )`,
   `CREATE INDEX IF NOT EXISTS responses_by_form ON responses (form_id)`,
   // The newest response (by rowid) the creator has been shown, per form. Powers "new since last check".
@@ -92,6 +93,7 @@ export interface ResponseRow {
   id: string;
   answers: string;
   submitted_at: number;
+  source: string | null;
 }
 
 export function makeQueries(db: DB) {
@@ -110,6 +112,12 @@ export function makeQueries(db: DB) {
       }
       if (!cols.includes("settings")) {
         await db.execute("ALTER TABLE forms ADD COLUMN settings TEXT").catch((e: Error) => {
+          if (!/duplicate column/i.test(e.message)) throw e;
+        });
+      }
+      const responseCols = (await db.execute("PRAGMA table_info(responses)")).rows.map((r) => String(r.name));
+      if (!responseCols.includes("source")) {
+        await db.execute("ALTER TABLE responses ADD COLUMN source TEXT").catch((e: Error) => {
           if (!/duplicate column/i.test(e.message)) throw e;
         });
       }
@@ -192,14 +200,21 @@ export function makeQueries(db: DB) {
         [formId],
       ))!,
 
-    insertResponse: (id: string, formId: string, answers: string, at: number) =>
-      run(`INSERT INTO responses (id, form_id, answers, submitted_at) VALUES (?, ?, ?, ?)`, [id, formId, answers, at]),
+    insertResponse: (id: string, formId: string, answers: string, at: number, source: string | null = null) =>
+      run(`INSERT INTO responses (id, form_id, answers, submitted_at, source) VALUES (?, ?, ?, ?, ?)`, [id, formId, answers, at, source]),
+
+    /** Responses per source label, most first. A null source means the plain link. */
+    sourceCounts: (formId: string) =>
+      all<{ source: string | null; n: number }>(
+        `SELECT source, COUNT(*) AS n FROM responses WHERE form_id = ? GROUP BY source ORDER BY n DESC, source`,
+        [formId],
+      ),
 
     // Newest first. The cursor is the rowid of the last item on the previous page.
     // `since` (unix seconds) keeps only responses submitted at or after that moment.
     pageResponses: (formId: string, before: number, limit: number, since = 0) =>
       all<ResponseRow>(
-        `SELECT rowid AS seq, id, answers, submitted_at FROM responses
+        `SELECT rowid AS seq, id, answers, submitted_at, source FROM responses
           WHERE form_id = ? AND rowid < ? AND submitted_at >= ? ORDER BY rowid DESC LIMIT ?`,
         [formId, before, since, limit],
       ),
@@ -209,7 +224,7 @@ export function makeQueries(db: DB) {
 
     // Oldest first, for exports.
     allResponses: (formId: string) =>
-      all<ResponseRow>(`SELECT rowid AS seq, id, answers, submitted_at FROM responses WHERE form_id = ? ORDER BY rowid ASC`, [formId]),
+      all<ResponseRow>(`SELECT rowid AS seq, id, answers, submitted_at, source FROM responses WHERE form_id = ? ORDER BY rowid ASC`, [formId]),
 
     allAnswers: async (formId: string) =>
       (await all<{ answers: string }>(`SELECT answers FROM responses WHERE form_id = ? ORDER BY rowid DESC`, [formId])).map(
@@ -239,7 +254,7 @@ export function makeQueries(db: DB) {
     // Oldest first, so a page of new responses can be marked seen without skipping any.
     responsesAfter: (formId: string, after: number, limit: number) =>
       all<ResponseRow>(
-        `SELECT rowid AS seq, id, answers, submitted_at FROM responses
+        `SELECT rowid AS seq, id, answers, submitted_at, source FROM responses
           WHERE form_id = ? AND rowid > ? ORDER BY rowid ASC LIMIT ?`,
         [formId, after, limit],
       ),

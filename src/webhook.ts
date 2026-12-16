@@ -10,14 +10,15 @@ import type { StoredForm } from "./service.js";
 export interface ResponseCreatedEvent {
   event: "response.created";
   form: { id: string; title: string };
-  response: { id: string; submitted_at: string; answers: Answers };
+  /** source: the ?src= label of the link the response came through, or null. */
+  response: { id: string; submitted_at: string; source: string | null; answers: Answers };
   fields: { id: string; label: string; type: string }[];
 }
 
 export async function sendResponseWebhook(
   config: Pick<Config, "webhookUrl" | "webhookSecret">,
   form: StoredForm,
-  response: { id: string; submitted_at: string; answers: Answers },
+  response: { id: string; submitted_at: string; source: string | null; answers: Answers },
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
   if (!config.webhookUrl) return;

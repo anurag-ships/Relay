@@ -129,7 +129,7 @@ describe("CSV export", () => {
     expect(direct.headers.get("content-type")).toContain("text/csv");
     expect(direct.headers.get("content-disposition")).toMatch(/attachment; filename="relay-workshop-feedback-\d{4}-\d{2}-\d{2}\.csv"/);
     const csv = await direct.text();
-    expect(csv).toContain("Submitted at (UTC),Response ID,Comment");
+    expect(csv).toContain("Submitted at (UTC),Response ID,Source,Comment");
     expect(csv).toContain(`"'=HYPERLINK(""http://evil"")"`);
     expect((await app.request(`/api/forms/${id}/responses.csv`)).status).toBe(401);
 
@@ -178,7 +178,7 @@ describe("webhook", () => {
     }) as unknown as typeof fetch;
     const f = normalizeForm({ title: "T", fields: [{ type: "short_text", label: "A" }] });
     await expect(
-      sendResponseWebhook({ webhookUrl: "https://hooks.example/x" }, { id: "abc", ...f, status: "open", created_at: 0 }, { id: "r", submitted_at: "", answers: {} }, failing),
+      sendResponseWebhook({ webhookUrl: "https://hooks.example/x" }, { id: "abc", ...f, status: "open", created_at: 0 }, { id: "r", submitted_at: "", source: null, answers: {} }, failing),
     ).resolves.toBeUndefined();
   });
 });

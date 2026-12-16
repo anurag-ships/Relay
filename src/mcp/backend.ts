@@ -71,7 +71,7 @@ export function httpBackend(baseUrl: string, ownerKey: string): Backend {
   return {
     createForm: (input, share) => call("POST", "/api/forms", { ...(input as object), ...share }),
     listForms: () => call("GET", "/api/forms"),
-    getForm: (id, share) => call("GET", `/api/forms/${enc(id)}${qs({ channel: share.channel, intro: share.intro })}`),
+    getForm: (id, share) => call("GET", `/api/forms/${enc(id)}${qs({ channel: share.channel, intro: share.intro, source: share.source })}`),
     updateForm: (id, input) => call("PUT", `/api/forms/${enc(id)}`, input),
     getResponses: (id, { limit, cursor, onlyNew, since }) =>
       call("GET", `/api/forms/${enc(id)}/responses${qs({ limit, cursor, only_new: onlyNew ? 1 : undefined, since })}`),

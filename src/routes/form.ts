@@ -3,7 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { closedPage, errorPage, formPage, notFoundPage, rateLimitedPage, thanksPage } from "../views/pages.js";
 import { renderClean, renderClosedClean } from "../clean.js";
 import { sendResponseWebhook } from "../webhook.js";
-import { OPERATOR, type StoredForm } from "../service.js";
+import { OPERATOR, sourceParam, type StoredForm } from "../service.js";
 import { clientIp, FRAME_ANCESTORS_HEADER, RateLimiter, toRaw, type Deps } from "./deps.js";
 
 /** True when the client prefers text/plain or text/markdown to HTML (browsers always list text/html first). */
@@ -35,20 +35,22 @@ export function formRoutes({ relay, config }: Deps) {
   r.get("/f/:id", async (c) => {
     const form = await relay.findForm(c.req.param("id"));
     if (!form) return c.html(notFoundPage(host), 404);
+    // ?src=linkedin labels where the link was shared; it travels with the answers until they are saved.
+    const links = relay.links(form.id, sourceParam(form, c.req.query("src")));
     // Agents that ask for plain text or Markdown get the agent version (same text as /a/:id).
     c.header("Vary", "Accept");
     if (wantsText(c.req.header("accept"))) {
       c.header("Content-Type", "text/plain; charset=utf-8");
       c.header("X-Robots-Tag", "noindex");
       if (form.status === "closed") return c.body(renderClosedClean(), 410);
-      return c.body(renderClean(form, relay.links(form.id)));
+      return c.body(renderClean(form, links));
     }
     const embed = embedding(c, form);
     if (form.status === "closed") return c.html(closedPage(host, form, embed), 410);
     // Known field ids in the query prefill the form (used by "Edit in the web form").
     const query = toRaw(c.req.queries());
     const values = Object.fromEntries(form.fields.filter((f) => query[f.id]).map((f) => [f.id, query[f.id]!]));
-    return c.html(formPage({ form, links: relay.links(form.id), host, values, errors: {}, spotsLeft: await relay.spotsLeft(form), embed }));
+    return c.html(formPage({ form, links, host, values, errors: {}, spotsLeft: await relay.spotsLeft(form), embed }));
   });
 
   r.post(
@@ -71,14 +73,15 @@ export function formRoutes({ relay, config }: Deps) {
       if (typeof body._hp === "string" && body._hp.trim() !== "") return c.redirect(thanks, 303);
 
       const raw = toRaw(body);
-      const result = await relay.submit(form.id, raw);
+      const source = sourceParam(form, body._src);
+      const result = await relay.submit(form.id, raw, source);
       if (!result.ok) {
-        return c.html(formPage({ form, links: relay.links(form.id), host, values: raw, errors: result.errors, spotsLeft: await relay.spotsLeft(form), embed }), 422);
+        return c.html(formPage({ form, links: relay.links(form.id, source), host, values: raw, errors: result.errors, spotsLeft: await relay.spotsLeft(form), embed }), 422);
       }
       // Awaited (with a 3-second cap) because serverless functions may stop once the response is sent.
       // On a hosted Relay the webhook belongs to the operator, so only the operator's forms use it.
       if (!config.hosted || result.form.owner === OPERATOR) {
-        await sendResponseWebhook(config, result.form, { id: result.response_id, submitted_at: result.submitted_at, answers: result.answers });
+        await sendResponseWebhook(config, result.form, { id: result.response_id, submitted_at: result.submitted_at, source: result.source, answers: result.answers });
       }
       return c.redirect(thanks, 303);
     },

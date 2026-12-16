@@ -54,7 +54,7 @@ export function requireAccount(
 
 function shareOptions(q: (k: string) => string | undefined): ShareOptions {
   const channel = q("channel");
-  return { channel: channel === "email" ? "email" : "whatsapp", intro: q("intro") || undefined };
+  return { channel: channel === "email" ? "email" : "whatsapp", intro: q("intro") || undefined, source: q("source") || undefined };
 }
 
 /** The creator API. Every route needs the owner key. */
@@ -70,8 +70,9 @@ export function apiRoutes({ relay, config }: Deps) {
     } catch {
       throw new RelayError(400, "Send the form as a JSON body.");
     }
-    const { channel, intro, ...definition } = body;
-    const share = shareOptions((k) => (k === "channel" ? (channel as string) : (intro as string)));
+    const { channel, intro, source, ...definition } = body;
+    const given: Record<string, unknown> = { channel, intro, source };
+    const share = shareOptions((k) => (typeof given[k] === "string" ? (given[k] as string) : undefined));
     return c.json(await relay.createForm(definition, share, c.get("account")), 201);
   });
 

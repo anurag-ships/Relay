@@ -42,13 +42,13 @@ function cell(value: unknown): string {
  * Responses as CSV (UTF-8 with a byte-order mark, so Excel reads accents correctly).
  * One column per current question, then one per question that was removed but still has answers.
  */
-export function responsesCsv(fields: Field[], rows: { id: string; submitted_at: string | null; answers: Answers }[]): string {
+export function responsesCsv(fields: Field[], rows: { id: string; submitted_at: string | null; source?: string | null; answers: Answers }[]): string {
   const current = new Set(fields.map((f) => f.id));
   const removed = [...new Set(rows.flatMap((r) => Object.keys(r.answers)).filter((k) => !current.has(k)))];
-  const header = ["Submitted at (UTC)", "Response ID", ...fields.map((f) => f.label), ...removed.map((id) => `${id} (removed question)`)];
+  const header = ["Submitted at (UTC)", "Response ID", "Source", ...fields.map((f) => f.label), ...removed.map((id) => `${id} (removed question)`)];
   const lines = [header.map(cell).join(",")];
   for (const r of rows) {
-    lines.push([r.submitted_at ?? "", r.id, ...fields.map((f) => r.answers[f.id]), ...removed.map((id) => r.answers[id])].map(cell).join(","));
+    lines.push([r.submitted_at ?? "", r.id, r.source ?? "", ...fields.map((f) => r.answers[f.id]), ...removed.map((id) => r.answers[id])].map(cell).join(","));
   }
   return String.fromCharCode(0xfeff) + lines.join("\r\n") + "\r\n";
 }

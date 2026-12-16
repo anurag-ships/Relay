@@ -42,6 +42,30 @@ export interface ShareOptions {
   channel?: Channel;
   /** Opening line written by the creator, e.g. "Hi! Please share your feedback on the workshop." */
   intro?: string;
+  /** Where the link will be shared, e.g. "linkedin-pricing-post". Saved with each response that comes through it. */
+  source?: string;
+}
+
+/**
+ * A source label as stored: lowercase letters, digits and hyphens, at most 40 characters.
+ * "LinkedIn Post #3" becomes "linkedin-post-3". Anything that cleans down to nothing is null.
+ */
+export function normalizeSource(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const s = value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_.\/]+/g, "-")
+    .replace(/[^a-z0-9-]/g, "")
+    .replace(/-+/g, "-")
+    .slice(0, 40)
+    .replace(/^-+|-+$/g, "");
+  return s || null;
+}
+
+/** The ?src= value from a link, unless the form has its own question with the id "src". */
+export function sourceParam(form: { fields: { id: string }[] }, value: unknown): string | null {
+  return form.fields.some((f) => f.id === "src") ? null : normalizeSource(value);
 }
 
 export interface StoredForm {
@@ -82,7 +106,10 @@ export interface FormLinks {
   fill: string;
   claude: string;
   clean: string;
+  /** Without a query string; the source, if any, goes in first (see clean.ts reviewStart). */
   review: string;
+  /** The source label these links carry, if any. */
+  source?: string;
 }
 
 const iso = (unix: number | null) => (unix == null ? null : new Date(unix * 1000).toISOString());
@@ -125,12 +152,16 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
     return { responses_this_month: used, limit, resets_at: iso(next), paused, ...(notice && { notice }) };
   }
 
-  const links = (id: string): FormLinks => ({
-    fill: `${baseUrl}/f/${id}`,
-    claude: `${baseUrl}/c/${id}`,
-    clean: `${baseUrl}/a/${id}`,
-    review: `${baseUrl}/f/${id}/review`,
-  });
+  const links = (id: string, source?: string | null): FormLinks => {
+    const qs = source ? `?src=${source}` : "";
+    return {
+      fill: `${baseUrl}/f/${id}${qs}`,
+      claude: `${baseUrl}/c/${id}${qs}`,
+      clean: `${baseUrl}/a/${id}${qs}`,
+      review: `${baseUrl}/f/${id}/review`,
+      ...(source && { source }),
+    };
+  };
 
   async function findForm(id: string): Promise<StoredForm | null> {
     if (!FORM_ID_RE.test(id)) return null;
@@ -194,7 +225,7 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
   }
 
   function shareMessage(form: StoredForm, opts: ShareOptions = {}): string {
-    const l = links(form.id);
+    const l = links(form.id, normalizeSource(opts.source));
     const intro = opts.intro ? clip(cleanText(opts.intro), LIMITS.maxIntro) : "";
     if (opts.channel === "email") {
       return [
@@ -218,15 +249,21 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
   }
 
   /** Links returned to the creator's agent. The share message carries only `fill`. */
-  const creatorLinks = (form: StoredForm) => ({
-    fill: links(form.id).fill,
-    assistants: Object.fromEntries(Object.keys(ASSISTANTS).map((k) => [k, `${baseUrl}/c/${form.id}/${k}`])),
-    review_template: reviewLinkTemplate(form, links(form.id)),
+  const creatorLinks = (form: StoredForm, rawSource?: string) => {
+    const source = sourceParam(form, rawSource);
+    const l = links(form.id, source);
+    const qs = source ? `?src=${source}` : "";
+    return {
+    ...(source && { source }),
+    fill: l.fill,
+    assistants: Object.fromEntries(Object.keys(ASSISTANTS).map((k) => [k, `${baseUrl}/c/${form.id}/${k}${qs}`])),
+    review_template: reviewLinkTemplate(form, l),
     // Ready-to-paste HTML for the sites the form allows; the iframe works only on those sites.
     ...(form.settings.embed_origins?.length && {
-      embed_code: `<iframe src="${baseUrl}/f/${form.id}?embed=1" title="${form.title.replace(/["<>&]/g, "")}" style="width:100%;min-height:900px;border:0" loading="lazy"></iframe>`,
+      embed_code: `<iframe src="${baseUrl}/f/${form.id}?embed=1${source ? `&src=${source}` : ""}" title="${form.title.replace(/["<>&]/g, "")}" style="width:100%;min-height:900px;border:0" loading="lazy"></iframe>`,
     }),
-  });
+    };
+  };
 
   return {
     baseUrl,
@@ -291,8 +328,8 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
         title: form.title,
         status: form.status,
         question_count: form.fields.length,
-        links: creatorLinks(form),
-        share_message: shareMessage(form, share),
+        links: creatorLinks(form, share.source),
+        share_message: shareMessage(form, { ...share, source: sourceParam(form, share.source) ?? undefined }),
         usage: await usage(owner),
       };
     },
@@ -326,8 +363,8 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
         new_responses: await q.countAfter(id, await q.lastSeen(id)),
         fields: form.fields,
         settings: form.settings,
-        links: creatorLinks(form),
-        share_message: shareMessage(form, share),
+        links: creatorLinks(form, share.source),
+        share_message: shareMessage(form, { ...share, source: sourceParam(form, share.source) ?? undefined }),
         usage: await usage(owner),
       };
     },
@@ -347,9 +384,10 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
       const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 20) || 20, 1), 50);
       if (opts.onlyNew && opts.since) throw new RelayError(400, "Use only_new or since, not both.");
       const since = opts.since ? parseSince(opts.since) : null;
-      const shape = (r: { id: string; submitted_at: number; answers: string }) => ({
+      const shape = (r: { id: string; submitted_at: number; answers: string; source: string | null }) => ({
         id: r.id,
         submitted_at: iso(Number(r.submitted_at)),
+        source: r.source ?? null,
         answers: JSON.parse(r.answers) as Answers,
       });
 
@@ -441,6 +479,8 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
         total_responses: Number(s.n),
         first_response_at: iso(s.first == null ? null : Number(s.first)),
         last_response_at: iso(s.last == null ? null : Number(s.last)),
+        // Which link each response came through. source null = the plain link, without ?src=.
+        by_source: (await q.sourceCounts(id)).map((r) => ({ source: r.source ?? null, responses: Number(r.n) })),
         questions,
       };
     },
@@ -528,6 +568,7 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
       const rows = (await q.allResponses(id)).map((r) => ({
         id: r.id,
         submitted_at: iso(Number(r.submitted_at)),
+        source: r.source ?? null,
         answers: JSON.parse(r.answers) as Answers,
       }));
       return { filename: exportFilename(form.title), count: rows.length, csv: responsesCsv(form.fields, rows) };
@@ -556,15 +597,17 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
       return validateAnswers(form.fields, raw);
     },
 
-    async submit(id: string, raw: RawAnswers) {
+    /** Save a response. `source` is the ?src= label of the link it came through, if any. */
+    async submit(id: string, raw: RawAnswers, rawSource?: unknown) {
       const form = await requireForm(id);
       if (form.status === "closed") throw new RelayError(410, "This form is closed.");
       const result = validateAnswers(form.fields, raw);
       if (!result.ok) return result;
       const responseId = randomId(16);
       const submittedAt = now();
-      await q.insertResponse(responseId, id, JSON.stringify(result.answers), submittedAt);
-      return { ok: true as const, response_id: responseId, form, answers: result.answers, submitted_at: iso(submittedAt)! };
+      const source = sourceParam(form, rawSource);
+      await q.insertResponse(responseId, id, JSON.stringify(result.answers), submittedAt, source);
+      return { ok: true as const, response_id: responseId, form, answers: result.answers, submitted_at: iso(submittedAt)!, source };
     },
   };
 }
