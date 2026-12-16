@@ -412,6 +412,48 @@ describe("new since last check", () => {
     await app.request(`/api/forms/${id}/responses`, { headers: auth });
     expect(await list()).toBe(0);
   });
+
+  it("a newest-first page that skips unseen responses leaves them new", async () => {
+    const { app, id } = await withForm();
+    const list = async () => ((await (await app.request("/api/forms", { headers: auth })).json()) as { forms: { new_responses: number }[] }).forms[0]!.new_responses;
+    for (const q3 of ["1", "2", "3", "4", "5"]) await app.request(`/f/${id}/submit`, form({ q1: "Great", q3 }));
+
+    // The latest 2 of 5 new: the 3 older ones were never shown, so nothing is marked seen.
+    const first = (await (await app.request(`/api/forms/${id}/responses?limit=2`, { headers: auth })).json()) as { next_cursor: string };
+    expect(await list()).toBe(5);
+    // A page that reaches the oldest response covers everything unseen below its newest one.
+    await app.request(`/api/forms/${id}/responses?limit=10&cursor=${first.next_cursor}`, { headers: auth });
+    expect(await list()).toBe(2);
+
+    // With something already seen, a page that reaches back to it counts.
+    await app.request(`/f/${id}/submit`, form({ q1: "Okay", q3: "6" }));
+    await app.request(`/api/forms/${id}/responses?limit=4`, { headers: auth });
+    expect(await list()).toBe(0);
+  });
+
+  it("since returns responses from a date or time on, and never changes what counts as new", async () => {
+    const { app, id, db } = await withForm();
+    const list = async () => ((await (await app.request("/api/forms", { headers: auth })).json()) as { forms: { new_responses: number }[] }).forms[0]!.new_responses;
+    for (const q3 of ["1", "2", "3"]) await app.request(`/f/${id}/submit`, form({ q1: "Great", q3 }));
+    const times = [Date.parse("2026-12-10T12:00:00Z"), Date.parse("2026-12-14T00:00:00Z"), Date.parse("2026-12-15T08:00:00Z")];
+    for (const [i, t] of times.entries()) {
+      await db.execute({ sql: "UPDATE responses SET submitted_at = ? WHERE json_extract(answers, '$.q3') = ?", args: [t / 1000, i + 1] });
+    }
+
+    type Page = { responses: { answers: { q3: number } }[]; since: string; total: number; total_since: number };
+    const get = async (qs: string) => app.request(`/api/forms/${id}/responses?${qs}`, { headers: auth });
+    const day = (await (await get("since=2026-12-14")).json()) as Page;
+    expect(day.responses.map((r) => r.answers.q3)).toEqual([3, 2]);
+    expect(day).toMatchObject({ since: "2026-12-14T00:00:00.000Z", total: 3, total_since: 2 });
+
+    const time = (await (await get(`since=${encodeURIComponent("2026-12-15T10:00:00+05:30")}`)).json()) as Page;
+    expect(time.responses.map((r) => r.answers.q3)).toEqual([3]);
+    expect(await list()).toBe(3);
+
+    expect((await get("since=last-monday")).status).toBe(400);
+    expect((await get("since=2026-12-14T09:00:00")).status).toBe(400);
+    expect((await get("since=2026-12-14&only_new=1")).status).toBe(400);
+  });
 });
 
 describe("home page setup guide", () => {

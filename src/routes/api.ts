@@ -98,6 +98,7 @@ export function apiRoutes({ relay, config }: Deps) {
         limit: limit ? Number(limit) : undefined,
         cursor: c.req.query("cursor") ?? null,
         onlyNew: onlyNew === "1" || onlyNew === "true",
+        since: c.req.query("since") || null,
       }, c.get("account")),
     );
   });

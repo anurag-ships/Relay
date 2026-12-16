@@ -176,6 +176,12 @@ describe("editing forms and new responses (MCP)", () => {
     expect(first.text).toContain('"remaining_new": 0');
     expect(first.text).toContain("Maybe");
     expect((await call("get_responses", { form_id: id, only_new: true })).text).toBe("No new responses since the creator last checked.");
+    const today = new Date().toISOString().slice(0, 10);
+    expect((await call("get_responses", { form_id: id, since: today })).text).toContain('"total_since": 1');
+    expect((await call("get_responses", { form_id: id, since: "2999-01-01" })).text).toBe("No responses since 2999-01-01.");
+    const bad = await call("get_responses", { form_id: id, since: "yesterday" });
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toContain("since must be a date");
 
     const refused = await call("update_form", {
       form_id: id,

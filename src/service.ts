@@ -86,6 +86,17 @@ export interface FormLinks {
 }
 
 const iso = (unix: number | null) => (unix == null ? null : new Date(unix * 1000).toISOString());
+
+/** "2026-12-14" (midnight UTC) or a full ISO time such as "2026-12-14T09:30:00+05:30", as unix seconds. */
+export function parseSince(value: string): number {
+  const v = value.trim();
+  const ok = /^\d{4}-\d{2}-\d{2}$/.test(v) || /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(v);
+  const ms = ok ? Date.parse(/T/.test(v) ? v : `${v}T00:00:00Z`) : NaN;
+  if (!Number.isFinite(ms)) {
+    throw new RelayError(400, "since must be a date like 2026-12-14 or a time with a timezone like 2026-12-14T09:30:00Z.");
+  }
+  return Math.floor(ms / 1000);
+}
 const now = () => Math.floor(Date.now() / 1000);
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
@@ -323,11 +334,19 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
 
     /**
      * Read responses. By default newest first, a page at a time. With `onlyNew`, only responses
-     * the creator has not been shown yet, oldest first. Either way, what is returned counts as seen.
+     * the creator has not been shown yet, oldest first. With `since` (a date or time), only responses
+     * submitted from then on, newest first.
+     *
+     * The "seen" marker is shared by every assistant the creator uses, so it only moves when no
+     * unseen response is skipped: `onlyNew` reads in order, and a newest-first page counts only when
+     * it reaches back to what was already seen. `since` never moves it, so asking "what came in since
+     * Monday?" in one assistant does not hide anything from another.
      */
-    async getResponses(id: string, opts: { limit?: number; cursor?: string | null; onlyNew?: boolean } = {}, owner: string = OPERATOR) {
+    async getResponses(id: string, opts: { limit?: number; cursor?: string | null; onlyNew?: boolean; since?: string | null } = {}, owner: string = OPERATOR) {
       const form = await requireForm(id, owner);
       const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 20) || 20, 1), 50);
+      if (opts.onlyNew && opts.since) throw new RelayError(400, "Use only_new or since, not both.");
+      const since = opts.since ? parseSince(opts.since) : null;
       const shape = (r: { id: string; submitted_at: number; answers: string }) => ({
         id: r.id,
         submitted_at: iso(Number(r.submitted_at)),
@@ -354,16 +373,22 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
         if (!/^\d{1,15}$/.test(opts.cursor)) throw new RelayError(400, "The cursor is not valid.");
         before = Number(opts.cursor);
       }
-      const rows = await q.pageResponses(id, before, limit + 1);
+      const rows = await q.pageResponses(id, before, limit + 1, since ?? 0);
       const page = rows.slice(0, limit);
-      if (page.length) await q.markSeen(id, Number(page[0]!.seq));
+      const more = rows.length > limit;
+      if (page.length && since === null) {
+        // Count the page as seen only if it covers every unseen response below its newest one.
+        const lastSeen = await q.lastSeen(id);
+        if (!more || Number(page[page.length - 1]!.seq) <= lastSeen) await q.markSeen(id, Number(page[0]!.seq));
+      }
       return {
         form_id: form.id,
         title: form.title,
         total: Number((await q.stats(id)).n),
+        ...(since !== null && { since: iso(since), total_since: await q.countSince(id, since) }),
         order: "newest first",
         responses: page.map(shape),
-        next_cursor: rows.length > limit ? String(page[page.length - 1]!.seq) : null,
+        next_cursor: more ? String(page[page.length - 1]!.seq) : null,
       };
     },
 

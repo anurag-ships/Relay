@@ -11,7 +11,7 @@ export interface Backend {
   listForms(): Result<"listForms">;
   getForm(id: string, share: ShareOptions): Result<"getForm">;
   updateForm(id: string, input: unknown): Result<"updateForm">;
-  getResponses(id: string, opts: { limit?: number; cursor?: string; onlyNew?: boolean }): Result<"getResponses">;
+  getResponses(id: string, opts: { limit?: number; cursor?: string; onlyNew?: boolean; since?: string }): Result<"getResponses">;
   summarize(id: string): Result<"summarize">;
   closeForm(id: string): Result<"closeForm">;
   exportLink(id: string): Promise<{ url: string; expires_at: string; filename: string; response_count: number }>;
@@ -73,8 +73,8 @@ export function httpBackend(baseUrl: string, ownerKey: string): Backend {
     listForms: () => call("GET", "/api/forms"),
     getForm: (id, share) => call("GET", `/api/forms/${enc(id)}${qs({ channel: share.channel, intro: share.intro })}`),
     updateForm: (id, input) => call("PUT", `/api/forms/${enc(id)}`, input),
-    getResponses: (id, { limit, cursor, onlyNew }) =>
-      call("GET", `/api/forms/${enc(id)}/responses${qs({ limit, cursor, only_new: onlyNew ? 1 : undefined })}`),
+    getResponses: (id, { limit, cursor, onlyNew, since }) =>
+      call("GET", `/api/forms/${enc(id)}/responses${qs({ limit, cursor, only_new: onlyNew ? 1 : undefined, since })}`),
     summarize: (id) => call("GET", `/api/forms/${enc(id)}/summary`),
     closeForm: (id) => call("POST", `/api/forms/${enc(id)}/close`),
     exportLink: (id) => call("POST", `/api/forms/${enc(id)}/export-link`),

@@ -137,13 +137,21 @@ Responses returned count as seen by the creator. Answers are keyed by question i
           .boolean()
           .optional()
           .describe("Only responses the creator has not been shown yet, oldest first. Use for 'any new responses?'. remaining_new says how many more are waiting."),
+        since: z
+          .string()
+          .max(40)
+          .optional()
+          .describe(
+            "Only responses submitted from this moment on, newest first: a date like 2026-12-14 (midnight UTC) or a time with a timezone like 2026-12-14T09:30:00+05:30. Use for 'what came in since Monday?'. Does not change which responses count as new. Not together with only_new.",
+          ),
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ form_id, limit, cursor, only_new }) =>
+    async ({ form_id, limit, cursor, only_new, since }) =>
       run(async () => {
-        const r = await backend.getResponses(form_id, { limit, cursor, onlyNew: only_new });
+        const r = await backend.getResponses(form_id, { limit, cursor, onlyNew: only_new, since });
         if (only_new && !r.responses.length) return "No new responses since the creator last checked.";
+        if (since && !r.responses.length && !cursor) return `No responses since ${since}.`;
         const { responses, ...meta } = r;
         const shown = responses.map((x) => ({ ...x, answers: clipAnswers(x.answers) }));
         return `${json(meta)}\n${dataBlock("responses", shown)}`;

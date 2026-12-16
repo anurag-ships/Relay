@@ -196,12 +196,16 @@ export function makeQueries(db: DB) {
       run(`INSERT INTO responses (id, form_id, answers, submitted_at) VALUES (?, ?, ?, ?)`, [id, formId, answers, at]),
 
     // Newest first. The cursor is the rowid of the last item on the previous page.
-    pageResponses: (formId: string, before: number, limit: number) =>
+    // `since` (unix seconds) keeps only responses submitted at or after that moment.
+    pageResponses: (formId: string, before: number, limit: number, since = 0) =>
       all<ResponseRow>(
         `SELECT rowid AS seq, id, answers, submitted_at FROM responses
-          WHERE form_id = ? AND rowid < ? ORDER BY rowid DESC LIMIT ?`,
-        [formId, before, limit],
+          WHERE form_id = ? AND rowid < ? AND submitted_at >= ? ORDER BY rowid DESC LIMIT ?`,
+        [formId, before, since, limit],
       ),
+
+    countSince: async (formId: string, since: number) =>
+      Number((await one<{ n: number }>(`SELECT COUNT(*) AS n FROM responses WHERE form_id = ? AND submitted_at >= ?`, [formId, since]))?.n ?? 0),
 
     // Oldest first, for exports.
     allResponses: (formId: string) =>
