@@ -151,6 +151,59 @@ describe("lead forms", () => {
     expect((await call("get_responses", { form_id: id, status: "new" })).text).toBe("No leads with the status new.");
   });
 
+  it("adds a lead from a DM with details missing, without marking it unseen or sending it on", async () => {
+    const { app, id, submit, read } = await withLeadForm();
+    const add = (body: unknown) =>
+      app.request(`/api/forms/${id}/leads`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const newCount = async () =>
+      ((await (await app.request("/api/forms", { headers: auth })).json()) as { forms: { new_responses: number }[] }).forms[0]!.new_responses;
+
+    const res = await add({ answers: { name: "Priya" }, source: "Instagram DM", note: "Wants a logo", received_at: "2026-12-10" });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { response: Record<string, unknown>; missing_required: string[] };
+    expect(body.response).toMatchObject({ source: "instagram-dm", status: "new", note: "Wants a logo", submitted_at: "2026-12-10T00:00:00.000Z", answers: { name: "Priya" } });
+    expect(body.missing_required).toEqual(["What do you need?"]);
+    expect(await newCount()).toBe(0);
+
+    // A form response still waiting to be read stays unseen; the lead added after it is unseen too, so nothing is hidden.
+    await submit("Rahul");
+    expect(((await (await add({ answers: { name: "Sam" }, status: "replied" })).json()) as { response: { source: string; status: string } }).response).toMatchObject({
+      source: "added-in-chat",
+      status: "replied",
+    });
+    expect(await newCount()).toBe(2);
+    expect((await read("?status=new")).responses.map((r) => r.answers.name)).toEqual(["Rahul", "Priya"]);
+  });
+
+  it("refuses leads that don't fit", async () => {
+    const { app, id } = await withLeadForm();
+    const add = (body: unknown, formId = id) =>
+      app.request(`/api/forms/${formId}/leads`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    expect((await add({ answers: {} })).status).toBe(400);
+    expect((await add({ answers: { phone: "123" } })).status).toBe(422);
+    expect((await add({ answers: { name: "A" }, received_at: "2099-01-01" })).status).toBe(400);
+    expect((await add({ answers: { name: "A" }, received_at: "last week" })).status).toBe(400);
+    expect((await add({ answers: { name: "A" }, status: "maybe" })).status).toBe(400);
+    const plain = await withLeadForm({ ...enquiry, lead_form: undefined });
+    expect((await plain.app.request(`/api/forms/${plain.id}/leads`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ answers: { name: "A" } }) })).status).toBe(409);
+  });
+
+  it("add_lead works from chat", async () => {
+    const ctx = setup();
+    const server = createMcpServer(localBackend(ctx.relay, KEY));
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test", version: "0" });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const r = await client.callTool({ name, arguments: args });
+      return { isError: Boolean(r.isError), text: (r.content as { text: string }[])[0]!.text };
+    };
+    const id = /\/f\/([a-z0-9]{14})/.exec((await call("create_form", enquiry)).text)![1]!;
+    const added = await call("add_lead", { form_id: id, answers: { name: "Priya" }, source: "referral" });
+    expect(added.isError).toBe(false);
+    expect(added.text.startsWith("Lead added (new, source referral). Still unknown: What do you need?")).toBe(true);
+  });
+
   it("adds the columns to a database made before lead forms existed", async () => {
     const db = openDb(":memory:");
     await db.execute(`CREATE TABLE responses (id TEXT PRIMARY KEY, form_id TEXT NOT NULL, answers TEXT NOT NULL, submitted_at INTEGER NOT NULL, source TEXT)`);

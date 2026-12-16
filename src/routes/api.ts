@@ -105,6 +105,27 @@ export function apiRoutes({ relay, config }: Deps) {
     );
   });
 
+  // Lead forms: add a lead the creator heard about elsewhere (a DM, a call). Required questions may be missing.
+  r.post("/api/forms/:id/leads", async (c) => {
+    let body: Record<string, unknown>;
+    try {
+      body = await c.req.json();
+    } catch {
+      throw new RelayError(400, "Send { answers, source, status, note, received_at } as a JSON body.");
+    }
+    const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+    const answers = body.answers && typeof body.answers === "object" && !Array.isArray(body.answers) ? (body.answers as Record<string, unknown>) : {};
+    const raw = Object.fromEntries(
+      Object.entries(answers).map(([k, v]) => [k, (Array.isArray(v) ? v : [v]).filter((x) => typeof x === "string" || typeof x === "number").map(String)]),
+    );
+    const res = await relay.addLead(
+      c.req.param("id"),
+      { answers: raw, source: str(body.source), status: str(body.status), note: str(body.note), received_at: str(body.received_at) },
+      c.get("account"),
+    );
+    return c.json(res, 201);
+  });
+
   // Lead forms: set a response's status (new, replied, won, lost) and/or note.
   r.patch("/api/forms/:id/responses/:responseId", async (c) => {
     let body: { status?: unknown; note?: unknown };

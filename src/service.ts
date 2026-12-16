@@ -619,6 +619,55 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
     },
 
     /**
+     * Add a lead the creator heard about elsewhere (a DM, a call, a referral) to a lead form.
+     * Required questions may be left out; whatever is given is checked like a normal answer.
+     * It is saved with a source (default "added-in-chat"), never sent to the webhook, and
+     * doesn't show up as an unseen response, since the creator already knows about it.
+     */
+    async addLead(
+      id: string,
+      input: { answers: RawAnswers; source?: string | null; status?: string | null; note?: string | null; received_at?: string | null },
+      owner: string = OPERATOR,
+    ) {
+      const form = await requireForm(id, owner);
+      if (!form.settings.lead_form) {
+        throw new RelayError(409, "This form isn't a lead form. Turn on lead_form with update_form first, or add the lead to a lead form.");
+      }
+      const result = validateAnswers(form.fields.map((f) => ({ ...f, required: false })), input.answers);
+      if (!result.ok) throw new RelayError(422, "Some details don't fit the form's questions.", Object.entries(result.errors).map(([k, v]) => `${k}: ${v}`));
+      if (!Object.keys(result.answers).length) throw new RelayError(400, "Give at least one detail about the lead, such as their name.");
+      const status = input.status ? leadStatus(input.status) : "new";
+      const note = input.note ? clip(cleanText(input.note, { multiline: true }), LIMITS.maxNote) || null : null;
+      let at = now();
+      if (input.received_at) {
+        try {
+          at = parseSince(input.received_at);
+        } catch {
+          throw new RelayError(400, "received_at must be a date like 2026-12-14 or a time with a timezone like 2026-12-14T09:30:00Z.");
+        }
+        if (at > now() + 60) throw new RelayError(400, "received_at can't be in the future.");
+      }
+      const source = (input.source === undefined || input.source === null ? "added-in-chat" : normalizeSource(input.source)) ?? "added-in-chat";
+
+      // If everything so far has been seen, this lead is seen too (the creator is the one adding it).
+      const newestBefore = Number((await q.pageResponses(id, Number.MAX_SAFE_INTEGER, 1))[0]?.seq ?? 0);
+      const allSeen = (await q.lastSeen(id)) >= newestBefore;
+
+      const responseId = randomId(16);
+      await q.insertResponse(responseId, id, JSON.stringify(result.answers), at, source);
+      if (status !== "new" || note) await q.setLead(id, responseId, { ...(status !== "new" && { status }), ...(note && { note }) }, now());
+      const row = (await q.getResponse(id, responseId))!;
+      if (allSeen) await q.markSeen(id, Number(row.seq));
+      const missing = form.fields.filter((f) => f.required && !(f.id in result.answers)).map((f) => f.label);
+      return {
+        form_id: form.id,
+        response: { id: responseId, submitted_at: iso(at), source, ...leadFields(row), answers: result.answers },
+        missing_required: missing,
+        by_status: await statusCounts(id),
+      };
+    },
+
+    /**
      * Set where a lead stands (new, replied, won or lost) and/or its note, on a lead form.
      * An empty note clears it. Leaving status out keeps it, and so does leaving the note out.
      */

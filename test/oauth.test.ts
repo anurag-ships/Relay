@@ -72,7 +72,7 @@ describe("OAuth sign-in", () => {
     expect(tokens.expires_in).toBe(3600);
     const res = await listTools(app, `Bearer ${tokens.access_token}`);
     expect(res.status).toBe(200);
-    expect(((await res.json()) as { result: { tools: unknown[] } }).result.tools).toHaveLength(9);
+    expect(((await res.json()) as { result: { tools: unknown[] } }).result.tools).toHaveLength(10);
   });
 
   it("shows the app and its return address on the approval page, and allows the redirect in form-action", async () => {
