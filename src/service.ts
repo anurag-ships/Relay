@@ -917,7 +917,8 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
       const responseId = randomId(16);
       const submittedAt = now();
       const source = sourceParam(form, rawSource);
-      await q.insertResponse(responseId, id, JSON.stringify(result.answers), submittedAt, source);
+      const saved = await q.insertResponse(responseId, id, JSON.stringify(result.answers), submittedAt, source, form.settings.max_responses ?? null);
+      if (!saved) throw new RelayError(410, "All spots are taken.");
       return { ok: true as const, response_id: responseId, form, answers: result.answers, submitted_at: iso(submittedAt)!, source };
     },
   };

@@ -1,3 +1,4 @@
+import { RelayError } from "../errors.js";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { closedPage, errorPage, formPage, notFoundPage, rateLimitedPage, thanksPage } from "../views/pages.js";
@@ -74,7 +75,17 @@ export function formRoutes({ relay, config }: Deps) {
 
       const raw = toRaw(body);
       const source = sourceParam(form, body._src);
-      const result = await relay.submit(form.id, raw, source);
+      let result: Awaited<ReturnType<typeof relay.submit>>;
+      try {
+        result = await relay.submit(form.id, raw, source);
+      } catch (err) {
+        // Someone else took the last spot (or the form closed) while this person was answering.
+        if (err instanceof RelayError && err.status === 410) {
+          const now = (await relay.findForm(form.id)) ?? form;
+          return c.html(closedPage(host, now, embed), 410);
+        }
+        throw err;
+      }
       if (!result.ok) {
         return c.html(formPage({ form, links: relay.links(form.id, source), host, values: raw, errors: result.errors, spotsLeft: await relay.spotsLeft(form), embed }), 422);
       }

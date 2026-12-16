@@ -119,6 +119,32 @@ describe("pages for the new features", () => {
   });
 });
 
+describe("the last spot", () => {
+  it("goes to one person when several submit at the same moment", async () => {
+    const { app, db } = setup({ submitPerMinute: 100 });
+    const id = await makeForm(app, { title: "Workshop", fields: [{ id: "name", type: "short_text", label: "Name" }], max_responses: 2 });
+    await app.request(`/f/${id}/submit`, form({ name: "First" }));
+    // Everyone opened the form while one spot was left, and all press Submit together.
+    const results = await Promise.all(["A", "B", "C", "D", "E"].map((name) => app.request(`/f/${id}/submit`, form({ name }))));
+    expect(results.filter((r) => r.status === 303)).toHaveLength(1);
+    const turnedAway = results.filter((r) => r.status === 410);
+    expect(turnedAway).toHaveLength(4);
+    expect(await turnedAway[0]!.text()).toContain("All spots are taken.");
+    expect(Number((await db.execute("SELECT COUNT(*) AS n FROM responses")).rows[0]!.n)).toBe(2);
+  });
+
+  it("holds in the service too, and leaves forms without a limit alone", async () => {
+    const { app, relay } = setup();
+    const capped = await makeForm(app, { title: "Cap", fields: [{ id: "name", type: "short_text", label: "Name" }], max_responses: 3 });
+    const open = await makeForm(app, { title: "Open", fields: [{ id: "name", type: "short_text", label: "Name" }] });
+    const tries = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => relay.submit(capped, { name: [`P${i}`] })));
+    expect(tries.filter((t) => t.status === "fulfilled")).toHaveLength(3);
+    expect(tries.filter((t) => t.status === "rejected").map((t) => (t as PromiseRejectedResult).reason.status)).toEqual([410, 410, 410, 410, 410]);
+    const all = await Promise.all(Array.from({ length: 8 }, (_, i) => relay.submit(open, { name: [`P${i}`] })));
+    expect(all.every((r) => r.ok)).toBe(true);
+  });
+});
+
 describe("CSV export", () => {
   it("exports with the key, and by signed link only until it expires", async () => {
     const { app, config } = setup();

@@ -231,8 +231,18 @@ export function makeQueries(db: DB) {
         [formId],
       ))!,
 
-    insertResponse: (id: string, formId: string, answers: string, at: number, source: string | null = null) =>
-      run(`INSERT INTO responses (id, form_id, answers, submitted_at, source) VALUES (?, ?, ?, ?, ?)`, [id, formId, answers, at, source]),
+    /**
+     * Save a response. With `maxResponses`, the count check and the insert are one statement, so two
+     * people pressing Submit at the same moment can't both take the last spot. Returns rows saved (0 = full).
+     */
+    insertResponse: (id: string, formId: string, answers: string, at: number, source: string | null = null, maxResponses: number | null = null) =>
+      maxResponses
+        ? run(
+            `INSERT INTO responses (id, form_id, answers, submitted_at, source)
+             SELECT ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM responses WHERE form_id = ?) < ?`,
+            [id, formId, answers, at, source, formId, maxResponses],
+          )
+        : run(`INSERT INTO responses (id, form_id, answers, submitted_at, source) VALUES (?, ?, ?, ?, ?)`, [id, formId, answers, at, source]),
 
     /** Responses (and won leads) per source label, most first. A null source means the plain link. */
     sourceCounts: (formId: string) =>
