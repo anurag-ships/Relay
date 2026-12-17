@@ -1,6 +1,7 @@
 /* Search and AI-assistant discoverability: the public FAQ, structured data (JSON-LD), sitemap.xml and llms.txt.
    The FAQ shown on the home page and the FAQPage structured data come from the same list, so they never drift. */
 
+import { PRICING } from "../plans.js";
 import { REPO_URL } from "./pages.js";
 import { USE_CASES, type UseCase } from "./use-cases.js";
 
@@ -8,7 +9,23 @@ export const SITE_NAME = "Relay";
 /** "Relay" alone is ambiguous on the web; the MCP server and structured data also use this name. */
 export const SITE_ALT_NAME = "Relay Forms";
 export const SITE_DESCRIPTION =
-  "Create forms by asking Claude, ChatGPT or any MCP assistant. Share one link, then ask what people said, with exact counts and NPS. Free and open source.";
+  "Lead forms you set up by asking Claude or ChatGPT. Get an email for every new enquiry, track each lead, and ask your assistant who's still waiting for a reply.";
+export const HOME_TITLE = "Relay · Lead forms that make sure every enquiry gets a reply";
+/** The MCP tools, in the order people meet them. */
+export const TOOL_NAMES = [
+  "create_form",
+  "update_form",
+  "list_forms",
+  "get_form",
+  "get_responses",
+  "summarize_responses",
+  "export_responses",
+  "close_form",
+  "update_lead",
+  "add_lead",
+  "follow_ups",
+  "email_alerts",
+];
 export const OG_IMAGE_PATH = "/assets/og.png";
 export const OG_IMAGE_SIZE = { width: 1200, height: 630 };
 
@@ -28,35 +45,43 @@ export function faqs(s: SiteInfo): Faq[] {
   const list: Faq[] = [
     {
       q: "What is Relay?",
-      a: "Relay (also called Relay Forms) is an open-source, agent-first form builder and analysis engine. You create forms by asking your AI assistant, share one link, then ask the assistant what people said. It connects to Claude, ChatGPT and other assistants through MCP, the Model Context Protocol.",
+      a: "Relay (also called Relay Forms) makes lead forms for freelancers, agencies and coaches. You set one up by asking your AI assistant, share one link, and every enquiry becomes a lead you can track: new, replied, won or lost. Relay emails you about each new lead, and your assistant can tell you who's still waiting for a reply. It connects to Claude, ChatGPT and other assistants through MCP, the Model Context Protocol.",
     },
     {
       q: "Can I create a form with ChatGPT or Claude?",
-      a: `Yes. Add ${s.baseUrl}/mcp as a custom connector in Claude, ChatGPT or any MCP client and sign in. Then ask for a form, for example: "Make a sign-up for Saturday's workshop: 30 seats, close Friday 6pm." Your assistant creates it and gives you a link to share.`,
+      a: `Yes. Add ${s.baseUrl}/mcp as a custom connector in Claude, ChatGPT or any MCP client and sign in. Then ask for a form, for example: "Make an enquiry form for my design studio: name, email, budget and what they need. Email me when someone fills it in." Your assistant creates it and gives you a link to share.`,
+    },
+    {
+      q: "How do I hear about new leads?",
+      a: "Ask your assistant to email you about new leads and confirm your address from the email Relay sends. After that, every new enquiry arrives in your inbox with the lead's answers. You can also ask your assistant \"who's waiting for a reply?\" at any time.",
+    },
+    {
+      q: "Does Relay message my leads?",
+      a: "No. Relay never contacts the people who fill in your forms. Your assistant can draft replies from their answers, but you send them yourself.",
     },
     {
       q: "Is Relay free?",
       a: s.hosted
-        ? `Yes. The hosted version at ${s.host} is free for up to ${s.hosted.monthlyResponses} responses a month. Relay is also open source under the MIT licence, so you can run your own copy for free with no limits.`
+        ? `Yes, for one lead form. The hosted version at ${s.host} is free for 1 lead form and up to ${s.hosted.monthlyResponses} responses a month. Pro is $${PRICING.pro.monthly} a month and adds email alerts, lead tracking on every form and unlimited responses. Relay is also open source under the MIT licence, so you can run your own copy with every feature.`
         : "Yes. Relay is open source under the MIT licence and free to run on your own server, or on Vercel with a free Turso database.",
     },
     {
       q: "Does Relay use AI on its servers?",
-      a: "No. Relay never calls an AI model. Your own assistant does the thinking. Relay stores the answers, enforces the rules (deadlines, seat limits, safe edits) and calculates counts, averages and NPS exactly, so the numbers your assistant reports come from the database, not a guess.",
+      a: "No. Relay never calls an AI model. Your own assistant does the thinking. Relay stores the answers, keeps each lead's status and calculates counts exactly, so the numbers your assistant reports come from the database, not a guess.",
     },
     {
       q: "Can I host Relay myself?",
-      a: "Yes. Deploy it to Vercel with one click and a free Turso database, or run it with Docker on your own server. A self-hosted Relay has no limits, and your data stays in your own database.",
+      a: "Yes. Deploy it to Vercel with one click and a free Turso database, or run it with Docker on your own server. A self-hosted Relay has every feature and no limits, and your data stays in your own database.",
     },
     {
       q: "Who can see the answers?",
-      a: "Only the form's creator, through their connected assistant, CSV exports and any webhook they set up. Form pages are kept out of search engines, and Relay never sells data or shows ads.",
+      a: "Only the form's creator, through their connected assistant, email alerts and CSV exports. Form pages are kept out of search engines, and Relay never sells data or shows ads.",
     },
   ];
   if (s.hosted) {
     list.push({
       q: "What if I lose my account key?",
-      a: "Your account key is shown once when you sign up. It's how you sign in and reconnect your assistant, so save it in a password manager. Lost keys can't be recovered yet; key recovery is planned.",
+      a: `Your account key is shown once when you sign up, so save it in a password manager. If you lose it, go to ${s.baseUrl}/recover and enter your email: you'll get a link that gives you a new key. Your forms and leads stay; the old key stops working.`,
     });
   }
   return list;
@@ -88,14 +113,22 @@ export function homeJsonLd(s: SiteInfo): string {
         operatingSystem: "Web",
         isAccessibleForFree: true,
         license: "https://opensource.org/licenses/MIT",
-        offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+        offers: s.hosted
+          ? [
+              { "@type": "Offer", name: "Free", price: "0", priceCurrency: "USD" },
+              { "@type": "Offer", name: "Pro", price: String(PRICING.pro.monthly), priceCurrency: "USD", url: `${s.baseUrl}/pricing` },
+            ]
+          : { "@type": "Offer", price: "0", priceCurrency: "USD" },
         sameAs: [REPO_URL],
         featureList: [
-          "Create forms by talking to Claude, ChatGPT or any MCP client",
-          "Conditional questions, ratings, 0–10 NPS scales, dates, links and phone numbers",
-          "Seat limits, closing dates and a next-step button after submitting",
-          "Exact counts, averages and NPS calculated on the server",
-          "CSV export and signed webhooks",
+          "Create lead and enquiry forms by talking to Claude, ChatGPT or any MCP client",
+          "Email alert for every new lead",
+          "Lead status (new, replied, won, lost) and notes",
+          "Follow-up list: who is waiting for a reply, longest first",
+          "Source links to see which channel brings clients",
+          "Add leads from DMs, calls and referrals",
+          "A next-step button such as Book a call after submitting",
+          "CSV export",
           "Open source (MIT): host it yourself on Vercel or with Docker",
         ],
       },
@@ -129,28 +162,19 @@ export function useCaseJsonLd(baseUrl: string, uc?: UseCase): string {
 }
 
 /** Public, indexable pages. Forms, review pages and sign-in pages are private and stay out. */
-export function sitemapXml(baseUrl: string): string {
-  const paths = ["/", "/for", ...USE_CASES.map((u) => `/for/${u.slug}`), "/terms", "/privacy", "/refunds", "/contact"];
+export function sitemapXml(baseUrl: string, hosted = false): string {
+  const paths = ["/", ...(hosted ? ["/pricing"] : []), "/for", ...USE_CASES.map((u) => `/for/${u.slug}`), "/terms", "/privacy", "/refunds", "/contact"];
   const urls = paths.map((p) => `  <url><loc>${baseUrl}${p}</loc></url>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
 }
 
 /** llms.txt (llmstxt.org): a plain summary of the site for AI assistants and crawlers. */
 export function llmsTxt(s: SiteInfo): string {
-  const tools = [
-    "create_form",
-    "update_form",
-    "list_forms",
-    "get_form",
-    "get_responses",
-    "summarize_responses",
-    "export_responses",
-    "close_form",
-  ];
+  const tools = TOOL_NAMES;
   return [
     `# ${SITE_NAME} (${SITE_ALT_NAME})`,
     "",
-    `> ${SITE_NAME} is an open-source, agent-first form builder and analysis engine. Create forms by asking your AI assistant (Claude, ChatGPT or any MCP client), share one link, and ask what people said. Relay never calls an AI model: the assistant does the thinking, and Relay stores the data, enforces the rules and calculates the numbers.`,
+    `> ${SITE_NAME} makes lead forms for freelancers, agencies and coaches, set up by asking an AI assistant (Claude, ChatGPT or any MCP client). Every enquiry becomes a lead with a status (new, replied, won, lost), the creator gets an email for each new lead, and the assistant can list who is still waiting for a reply and which channel brings clients. Relay is open source and never calls an AI model: the assistant does the thinking, and Relay stores the data and calculates the numbers.`,
     "",
     "## Connect",
     "",
@@ -167,6 +191,7 @@ export function llmsTxt(s: SiteInfo): string {
     "## Links",
     "",
     `- [Home](${s.baseUrl}/): what Relay does and how to start`,
+    ...(s.hosted ? [`- [Pricing](${s.baseUrl}/pricing): Free and Pro plans`] : []),
     `- [Source code](${REPO_URL}): MIT licence, setup guide, Docker and Vercel deploy`,
     `- [Agent-forms spec](${s.baseUrl}/spec): how assistants read a Relay form`,
     `- [Terms](${s.baseUrl}/terms), [Privacy](${s.baseUrl}/privacy), [Cancellation and refunds](${s.baseUrl}/refunds) and [Contact](${s.baseUrl}/contact)`,

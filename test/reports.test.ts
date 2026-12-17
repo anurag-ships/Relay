@@ -126,8 +126,12 @@ describe("taking a form down", () => {
 });
 
 describe("made with Relay", () => {
-  it("shows a quiet badge on forms and a link on the thank-you page, both counted by analytics", async () => {
-    const { app, id } = await withForm();
+  it("shows a quiet badge on free forms and a link on the thank-you page, both counted by analytics", async () => {
+    const ctx = setup({ hosted: true });
+    const account = await ctx.relay.createAccount({});
+    const res = await ctx.app.request("/api/forms", { method: "POST", headers: { Authorization: `Bearer ${account.key}`, "Content-Type": "application/json" }, body: JSON.stringify(branded) });
+    const { id } = (await res.json()) as { id: string };
+    const app = ctx.app;
     const page = await (await app.request(`/f/${id}`)).text();
     expect(page).toContain('<a class="made-with" href="/?utm_source=relay-badge&amp;utm_medium=form" target="_blank" rel="noopener">');
     expect(page).toContain("Made with <b>Relay</b>");
@@ -139,7 +143,20 @@ describe("made with Relay", () => {
     expect(thanks).toContain("Thanks from the bank");
   });
 
-  it("can be turned off, for paid plans later", async () => {
+  it("is hidden for Pro accounts, the operator and self-hosted Relays", async () => {
+    const ctx = setup({ hosted: true });
+    const account = await ctx.relay.createAccount({ email: "pro@example.com" });
+    await ctx.relay.setPlan("pro@example.com", "pro");
+    const res = await ctx.app.request("/api/forms", { method: "POST", headers: { Authorization: `Bearer ${account.key}`, "Content-Type": "application/json" }, body: JSON.stringify(branded) });
+    const { id: proId } = (await res.json()) as { id: string };
+    expect(await (await ctx.app.request(`/f/${proId}`)).text()).not.toContain('class="made-with"');
+    expect(await (await ctx.app.request(`/f/${proId}/thanks`)).text()).not.toContain("made-with-cta");
+    // Self-hosted: the owner's own forms never carry it.
+    const own = await withForm();
+    expect(await (await own.app.request(`/f/${own.id}`)).text()).not.toContain('class="made-with"');
+  });
+
+  it("can be turned off in the page templates", async () => {
     const { formPage, thanksPage } = await import("../src/views/pages.js");
     const { relay, id } = await withForm();
     const f = (await relay.findForm(id))!;

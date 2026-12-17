@@ -154,6 +154,6 @@ describe("sign-up requires an email, one account per email", () => {
     expect(again.status).toBe(401);
     const text = await again.text();
     expect(text).toContain("An account already uses SAME@example.com");
-    expect(text).toContain("hello@example.com");
+    expect(text).toContain("get a new key at https://relay.test/recover");
   });
 });

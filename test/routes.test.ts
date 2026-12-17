@@ -523,7 +523,7 @@ describe("legal pages", () => {
     expect(privacy).toContain("Card and bank details go to the payment provider, never to Relay.");
     expect(privacy).toContain("within 30 days");
     const refunds = await page("/refunds");
-    expect(refunds).toContain("within 14 days of your first payment");
+    expect(refunds).toContain("within 7 days of your first payment");
     expect(refunds).toContain("mailto:hello@example.com");
     const contact = await page("/contact");
     expect(contact).toContain("Studio Nine, 12 Park Road, Pune 411001, India");

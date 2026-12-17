@@ -9,6 +9,7 @@
     "seed": "tsx src/cli/seed.ts",
     "forms:delete": "tsx src/cli/delete-form.ts",
     "moderate": "tsx src/cli/moderate.ts",
+    "accounts": "tsx src/cli/accounts.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "spec": "node scripts/build-spec.mjs"

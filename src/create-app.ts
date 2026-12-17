@@ -11,10 +11,11 @@ import { exportRoutes } from "./routes/export.js";
 import { FORM_ACTION_HEADER, FRAME_ANCESTORS_HEADER, type Deps } from "./routes/deps.js";
 import { oauthRoutes } from "./oauth.js";
 import { formRoutes } from "./routes/form.js";
+import { recoverRoutes } from "./routes/recover.js";
 import { reportRoutes } from "./routes/report.js";
 import { reviewRoutes } from "./routes/review.js";
 import type { Relay } from "./service.js";
-import { contactPage, errorPage, homePage, notFoundPage, privacyPage, refundsPage, termsPage, useCasePage, useCasesIndexPage } from "./views/pages.js";
+import { contactPage, errorPage, homePage, notFoundPage, pricingPage, privacyPage, refundsPage, termsPage, useCasePage, useCasesIndexPage } from "./views/pages.js";
 import { findUseCase } from "./views/use-cases.js";
 import { SPEC_MD } from "./spec.js";
 import { OG_PNG_BASE64 } from "./views/og-image.js";
@@ -43,7 +44,7 @@ function csp(o: { script: boolean; connect?: boolean; frameAncestors?: string; f
 }
 
 /** Public marketing pages. Only these get analytics: form, review and sign-in URLs can carry answers or codes. */
-const isPublicPage = (path: string) => /^\/(for(\/[a-z0-9-]+)?|terms|privacy|refunds|contact)?$/.test(path);
+const isPublicPage = (path: string) => /^\/(for(\/[a-z0-9-]+)?|terms|privacy|refunds|contact|pricing)?$/.test(path);
 
 /** Vercel Web Analytics: a same-origin script that reports page views to /_vercel/insights (no cookies). */
 const ANALYTICS_TAG = `<script src="/_vercel/insights/script.js" defer></script>`;
@@ -122,6 +123,14 @@ export function createApp(relay: Relay, config: Config) {
   legalRoute("/privacy", () => privacyPage({ ...legal, analytics: config.analytics }));
   legalRoute("/refunds", () => refundsPage(legal));
   legalRoute("/contact", () => contactPage(legal));
+  // Plans exist only on a hosted Relay; a self-hosted copy has every feature.
+  app.get("/pricing", (c) => {
+    if (!config.hosted) return c.html(notFoundPage(relay.host), 404);
+    c.header("Cache-Control", "public, max-age=3600");
+    return c.html(
+      pricingPage({ host: relay.host, baseUrl: relay.baseUrl, monthlyResponses: config.monthlyResponses, contactEmail: config.contactEmail, checkoutUrl: config.checkoutUrl }),
+    );
+  });
   const site = {
     host: relay.host,
     baseUrl: relay.baseUrl,
@@ -138,7 +147,7 @@ export function createApp(relay: Relay, config: Config) {
     return c.html(useCasePage({ ...site, uc }));
   });
   app.get("/sitemap.xml", (c) =>
-    c.body(sitemapXml(relay.baseUrl), 200, { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" }),
+    c.body(sitemapXml(relay.baseUrl, config.hosted), 200, { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" }),
   );
   app.get("/llms.txt", (c) =>
     c.body(llmsTxt(site), 200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" }),
@@ -180,6 +189,7 @@ export function createApp(relay: Relay, config: Config) {
   app.route("/", apiRoutes(deps));
   app.route("/", alertRoutes(deps));
   app.route("/", reportRoutes(deps));
+  app.route("/", recoverRoutes(deps));
   app.route("/", exportRoutes(deps));
   app.route("/", oauthRoutes(deps));
   app.route("/", mcpRoutes(deps));

@@ -73,6 +73,14 @@ const SCHEMA = [
     created_at     INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS form_reports_by_form ON form_reports (form_id, created_at)`,
+  // "Lost your key?" links (hosted Relay). Only a hash of the link's token is stored; one live
+  // link per account, used once.
+  `CREATE TABLE IF NOT EXISTS account_recovery (
+    token_hash TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
   // Lead alerts: one confirmed address per account. A new address waits in pending_email until
   // its owner clicks the confirmation link, so alerts never go to an address nobody confirmed.
   `CREATE TABLE IF NOT EXISTS alert_emails (
@@ -275,8 +283,25 @@ export function makeQueries(db: DB) {
     accountByKeyHash: (hash: string) =>
       one<{ id: string; name: string | null; email: string | null; plan: string }>(`SELECT id, name, email, plan FROM accounts WHERE key_hash = ?`, [hash]),
 
+    setAccountPlan: (id: string, plan: string) => run(`UPDATE accounts SET plan = ? WHERE id = ?`, [plan, id]),
+
     accountByEmail: (email: string) =>
-      one<{ id: string }>(`SELECT id FROM accounts WHERE lower(email) = lower(?)`, [email]),
+      one<{ id: string; email: string }>(`SELECT id, email FROM accounts WHERE lower(email) = lower(?)`, [email]),
+
+    setAccountKey: (id: string, keyHash: string) => run(`UPDATE accounts SET key_hash = ? WHERE id = ?`, [keyHash, id]),
+
+    /** A new recovery link for an account. Older links for it stop working. */
+    insertRecovery: async (tokenHash: string, accountId: string, expiresAt: number, at: number) => {
+      await run(`DELETE FROM account_recovery WHERE account_id = ? OR expires_at < ?`, [accountId, at]);
+      await run(`INSERT INTO account_recovery (token_hash, account_id, expires_at, created_at) VALUES (?, ?, ?, ?)`, [tokenHash, accountId, expiresAt, at]);
+    },
+    recoveryByHash: (tokenHash: string) =>
+      one<{ account_id: string; expires_at: number; created_at: number }>(`SELECT account_id, expires_at, created_at FROM account_recovery WHERE token_hash = ?`, [tokenHash]),
+    latestRecovery: (accountId: string) =>
+      one<{ created_at: number }>(`SELECT created_at FROM account_recovery WHERE account_id = ? ORDER BY created_at DESC LIMIT 1`, [accountId]),
+    /** Use a recovery link up: deletes it and returns what it was for, or nothing if it was already used. */
+    takeRecovery: (tokenHash: string) =>
+      one<{ account_id: string; expires_at: number }>(`DELETE FROM account_recovery WHERE token_hash = ? RETURNING account_id, expires_at`, [tokenHash]),
 
     accountById: (id: string) =>
       one<{ id: string; name: string | null; email: string | null; plan: string; key_hash: string }>(`SELECT id, name, email, plan, key_hash FROM accounts WHERE id = ?`, [id]),

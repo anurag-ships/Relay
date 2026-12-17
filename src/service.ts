@@ -3,6 +3,7 @@ import { ASSISTANTS } from "./assistants.js";
 import { reviewLinkTemplate } from "./clean.js";
 import { exportFilename, responsesCsv } from "./export.js";
 import type { Mailer } from "./email.js";
+import { FREE_LIMITS, PRICING, PRO_FEATURES, type Plan } from "./plans.js";
 import { makeQueries, type DB, type ResponseRow } from "./db.js";
 import { notFound, RelayError } from "./errors.js";
 import {
@@ -92,6 +93,10 @@ export interface StoredForm {
 export const OPERATOR = "owner";
 
 const hashKey = (key: string) => crypto.createHash("sha256").update(key).digest("hex");
+const newAccountKey = () => `rly_key_${crypto.randomBytes(32).toString("base64url")}`;
+/** Recovery links work for 30 minutes; a new one can be sent once a minute. */
+const RECOVERY_TTL = 30 * 60;
+const RECOVERY_RESEND_GAP = 60;
 
 /** Hosted mode: open sign-ups and a monthly response limit for free accounts. Off for self-hosted Relays. */
 export interface HostingOptions {
@@ -100,6 +105,8 @@ export interface HostingOptions {
   contactEmail?: string;
   /** Sends lead alerts and address confirmations. Without it, alerts can't be turned on. */
   mailer?: Mailer;
+  /** Where people pay for Pro (a payment link). Without it, the pricing page asks them to email. */
+  checkoutUrl?: string;
 }
 
 /** Start of the current calendar month (UTC) and of the next, in unix seconds. */
@@ -198,6 +205,34 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
   const host = new URL(baseUrl).host;
   const monthlyLimit = hosting.monthlyResponses ?? 250;
 
+  /** An account's plan. The operator and every account on a self-hosted Relay count as Pro. */
+  async function planOf(owner: string): Promise<Plan> {
+    if (!hosting.hosted || owner === OPERATOR) return "pro";
+    const account = await q.accountById(owner);
+    return account && account.plan !== "free" ? "pro" : "free";
+  }
+
+  /** The refusal for a Pro feature on a free account: says what it is, what it costs and where to get it. */
+  function needsPro(feature: keyof typeof PRO_FEATURES, extra = ""): RelayError {
+    const what = PRO_FEATURES[feature];
+    return new RelayError(
+      402,
+      `${what[0]!.toUpperCase()}${what.slice(1)} is part of Relay Pro ($${PRICING.pro.monthly} a month).${extra} See ${baseUrl}/pricing.`,
+    );
+  }
+
+  /** Free accounts can track leads on one form. Throws when `formId` would be a second one. */
+  async function checkLeadFormAllowed(owner: string, formId: string | null) {
+    if ((await planOf(owner)) === "pro") return;
+    const others = (await q.listForms(owner)).filter((f) => f.id !== formId && f.settings && JSON.parse(f.settings).lead_form);
+    if (others.length >= FREE_LIMITS.leadForms) {
+      throw needsPro(
+        "leadForms",
+        ` Free accounts track leads on ${FREE_LIMITS.leadForms} form (now "${others[0]!.title}"); turn lead_form off there first, or upgrade.`,
+      );
+    }
+  }
+
   /** Usage against the free monthly limit. Unlimited for the operator, paid plans and self-hosted Relays. */
   async function usage(owner: string) {
     const { start, next } = monthWindow();
@@ -215,7 +250,7 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
       : limit !== null && used >= Math.floor(limit * 0.8)
         ? `This account has used ${used} of its ${limit} free responses this month. At ${limit}, forms pause until ${iso(next)!.slice(0, 10)}.`
         : undefined;
-    return { responses_this_month: used, limit, resets_at: iso(next), paused, ...(notice && { notice }) };
+    return { plan: await planOf(owner), responses_this_month: used, limit, resets_at: iso(next), paused, ...(notice && { notice }) };
   }
 
   const links = (id: string, source?: string | null): FormLinks => {
@@ -344,17 +379,77 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
     requireForm,
     shareMessage,
     usage,
+    planOf,
+    checkoutUrl: hosting.checkoutUrl,
+
+    /** Whether a form shows "Made with Relay": only free accounts on a hosted Relay. */
+    showBadge: async (form: StoredForm) => (await planOf(form.owner)) === "free",
+
+    /** Move an account to a plan (operator only, from the command line, until payments set it). */
+    async setPlan(emailOrId: string, plan: Plan) {
+      const account = emailOrId.startsWith("acct_") ? await q.accountById(emailOrId) : await q.accountByEmail(emailOrId.trim());
+      if (!account) throw new RelayError(404, "No account with that email or id.");
+      await q.setAccountPlan(account.id, plan);
+      return { account_id: account.id, plan };
+    },
     hosted: Boolean(hosting.hosted),
     contactEmail: hosting.contactEmail,
 
     /** Create a free account. Returns its key once; only a hash is stored. */
     async createAccount(input: { name?: string; email?: string }) {
       const id = `acct_${randomId(16)}`;
-      const key = `rly_key_${crypto.randomBytes(32).toString("base64url")}`;
+      const key = newAccountKey();
       const name = input.name ? cleanText(input.name).slice(0, 80) || null : null;
       const email = input.email ? cleanText(input.email).slice(0, 254) || null : null;
       await q.insertAccount({ id, name, email, key_hash: hashKey(key), created_at: now() });
       return { id, key, name };
+    },
+
+    /** "Lost your key?": email the account a one-time link to get a new key. Says nothing about
+        whether the address has an account; callers show the same page either way. */
+    async startRecovery(email: string): Promise<void> {
+      if (!hosting.mailer) {
+        const contact = hosting.contactEmail ? ` Email ${hosting.contactEmail} for help.` : "";
+        throw new RelayError(503, `Email isn't set up on this Relay, so it can't send a link.${contact}`);
+      }
+      const account = await q.accountByEmail(email.trim());
+      if (!account) return;
+      const at = now();
+      const last = await q.latestRecovery(account.id);
+      if (last && at - last.created_at < RECOVERY_RESEND_GAP) return; // one email a minute, at most
+      const token = crypto.randomBytes(32).toString("base64url");
+      await q.insertRecovery(hashKey(token), account.id, at + RECOVERY_TTL, at);
+      const link = `${baseUrl}/recover/${token}`;
+      await hosting.mailer.send({
+        to: account.email,
+        subject: "Your link to get a new Relay account key",
+        text: [
+          `Someone, hopefully you, asked for a new account key for Relay at ${host}.`,
+          "",
+          "Open this link within 30 minutes to get a new key:",
+          link,
+          "",
+          "When you use it, your old key stops working and connected assistants need to sign in again with the new key. Your forms and leads stay as they are.",
+          "",
+          "Didn't ask for this? Ignore this email. Your current key keeps working.",
+        ].join("\n"),
+        ...(hosting.contactEmail && { replyTo: hosting.contactEmail }),
+      });
+    },
+
+    /** Whether a recovery link still works (for showing the confirm button). */
+    async recoveryValid(token: string): Promise<boolean> {
+      const row = await q.recoveryByHash(hashKey(token));
+      return Boolean(row && row.expires_at > now());
+    },
+
+    /** Use a recovery link: give the account a new key, which signs out every assistant that used the old one. */
+    async finishRecovery(token: string): Promise<{ account_id: string; key: string } | null> {
+      const row = await q.takeRecovery(hashKey(token));
+      if (!row || row.expires_at <= now()) return null;
+      const key = newAccountKey();
+      await q.setAccountKey(row.account_id, hashKey(key));
+      return { account_id: row.account_id, key };
     },
 
     /** True when an account already uses this email (case-insensitive). */
@@ -383,6 +478,7 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
 
     async createForm(input: unknown, share: ShareOptions = {}, owner: string = OPERATOR) {
       const def = normalizeForm(input);
+      if (def.settings.lead_form) await checkLeadFormAllowed(owner, null);
       const form: StoredForm = { id: randomId(14), ...def, status: "open", created_at: now(), owner };
       await q.insertForm({
         id: form.id,
@@ -580,6 +676,7 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
     async updateForm(id: string, input: unknown, owner: string = OPERATOR) {
       const form = await requireForm(id, owner);
       const def = normalizeForm(input, { reservedIds: form.fields.map((f) => f.id) });
+      if (def.settings.lead_form && !form.settings.lead_form) await checkLeadFormAllowed(owner, id);
       const answers = (await q.allAnswers(id)).map((a) => JSON.parse(a) as Answers);
       const before = new Map(form.fields.map((f) => [f.id, f]));
       const after = new Map(def.fields.map((f) => [f.id, f]));
@@ -739,6 +836,7 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
         return alertStatus(owner, "Email alerts are off.");
       }
       if (change.email == null || change.email === "") return alertStatus(owner);
+      if ((await planOf(owner)) === "free") throw needsPro("alerts");
       const mailer = hosting.mailer;
       if (!mailer) {
         throw new RelayError(
@@ -792,6 +890,8 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
     async sendLeadAlert(form: StoredForm, lead: { source: string | null; answers: Answers }): Promise<void> {
       if (!form.settings.lead_form || !hosting.mailer) return;
       try {
+        // Alerts are a Pro feature; an account that moved back to free stops getting them.
+        if ((await planOf(form.owner)) === "free") return;
         const row = await q.alertGet(form.owner);
         if (!row?.email || !row.off_token) return;
         const who = whoIs(form.fields, lead.answers);
@@ -906,6 +1006,7 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
       if (!form.settings.lead_form) {
         throw new RelayError(409, "This form isn't a lead form. Turn on lead_form with update_form first, or add the lead to a lead form.");
       }
+      if ((await planOf(owner)) === "free") throw needsPro("addLead");
       const result = validateAnswers(form.fields.map((f) => ({ ...f, required: false })), input.answers);
       if (!result.ok) throw new RelayError(422, "Some details don't fit the form's questions.", Object.entries(result.errors).map(([k, v]) => `${k}: ${v}`));
       if (!Object.keys(result.answers).length) throw new RelayError(400, "Give at least one detail about the lead, such as their name.");

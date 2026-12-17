@@ -22,6 +22,8 @@ export interface Config {
   monthlyResponses: number;
   /** Shown to people who reach the free limit, e.g. you@example.com. */
   contactEmail?: string;
+  /** Payment link for Relay Pro (e.g. a Dodo Payments link). Unset: the pricing page asks people to email. */
+  checkoutUrl?: string;
   /** Who runs this Relay (a person or business), shown on the legal and contact pages. */
   operatorName?: string;
   /** The operator's postal address, shown on the contact page. Payment providers usually ask for one. */
@@ -77,6 +79,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     monthlyResponses: Math.max(1, Number(env.RELAY_MONTHLY_RESPONSES ?? 250) || 250),
     contactEmail: env.RELAY_CONTACT_EMAIL?.trim() || undefined,
     operatorName: env.RELAY_OPERATOR_NAME?.trim() || undefined,
+    checkoutUrl: env.RELAY_CHECKOUT_URL?.trim() || undefined,
     operatorAddress: env.RELAY_OPERATOR_ADDRESS?.trim() || undefined,
     onVercel,
     analytics: onVercel && flag(env.RELAY_ANALYTICS, false),

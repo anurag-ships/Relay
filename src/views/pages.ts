@@ -1,3 +1,4 @@
+import { PRICING } from "../plans.js";
 import type { Field } from "../schema.js";
 import { LIMITS, parseDate, RANGES, visibleFieldIds } from "../schema.js";
 import type { FormLinks, StoredForm } from "../service.js";
@@ -7,8 +8,8 @@ import { PAGE_JS_VERSION } from "./scripts.js";
 import { themeCss, themeVersion } from "./theme.js";
 import { ASSISTANTS, type Assistant } from "../assistants.js";
 import { renderChatPrompt } from "../clean.js";
-import { faqs, homeJsonLd, OG_IMAGE_PATH, OG_IMAGE_SIZE, SITE_DESCRIPTION, SITE_NAME, useCaseJsonLd } from "./seo.js";
-import { USE_CASES, type UseCase } from "./use-cases.js";
+import { faqs, HOME_TITLE, homeJsonLd, OG_IMAGE_PATH, OG_IMAGE_SIZE, SITE_DESCRIPTION, SITE_NAME, TOOL_NAMES, useCaseJsonLd } from "./seo.js";
+import { LEAD_USE_CASES, USE_CASES, type UseCase } from "./use-cases.js";
 
 /** Canonical URL and link-preview tags for a public page. */
 const social = (baseUrl: string, path: string) => ({
@@ -563,112 +564,91 @@ export function homePage(o: {
 }): string {
   const site = { host: o.host, baseUrl: o.baseUrl, hosted: o.hosted };
   const faqList = faqs(site);
+  const leadCases = USE_CASES.filter((u) => LEAD_USE_CASES.includes(u.slug));
   const body = h`
 <section class="hero hero-grid">
   <div>
-    <p class="eyebrow"><span class="dot"></span>Agent-first form builder · open source</p>
-    <h1 class="display">Ask for a form.<br><em>Ask</em> what people said.</h1>
-    <p class="lede">Relay is the form builder you run from your AI assistant. Describe what you need, share one link, then ask how it's going. Relay builds the form, runs it on its own, and turns the answers into answers.</p>
+    <p class="eyebrow"><span class="dot"></span>Lead forms for freelancers, agencies and coaches</p>
+    <h1 class="display">Never lose a client<br>to a <em>slow reply.</em></h1>
+    <p class="lede">Relay is the enquiry form you set up by asking Claude or ChatGPT. Every lead lands in one list, you get an email the moment someone asks, and your assistant tells you who's still waiting for an answer.</p>
     <div class="actions">
-      <a class="btn btn-ink" href="#start">Get started ${icons.arrow}</a>
-      <a class="btn btn-ghost" href="#understand">See the analysis</a>
+      <a class="btn btn-ink" href="#start">Start free ${icons.arrow}</a>
+      ${o.hosted ? h`<a class="btn btn-ghost" href="/pricing">See pricing</a>` : h`<a class="btn btn-ghost" href="#follow-up">How it works</a>`}
     </div>
   </div>
   <div class="chat-mock" aria-label="Example conversation with an assistant using Relay">
-    <div class="bubble me">Make a sign-up for Saturday's workshop. 30 seats, close Friday 6pm, then send people to my booking link.</div>
-    <div class="bubble ai"><span class="tool">${icons.form}create_form</span>Done. Here's the message to send:<span class="share">Hi! Grab a seat for Saturday's workshop.<br>Form: ${o.host}/f/…</span></div>
-    <div class="bubble me">How's it going?</div>
-    <div class="bubble ai"><span class="tool">${icons.chat}summarize_responses</span><b>23 signed up, 7 seats left.</b> 14 beginners, 9 experienced. 5 staying for lunch, 2 vegetarian.</div>
+    <div class="bubble me">Make an enquiry form for my design studio: name, email, budget and what they need. Email me when someone fills it in.</div>
+    <div class="bubble ai"><span class="tool">${icons.form}create_form</span>Done, and alerts go to your inbox. Here's the link for your Instagram bio:<span class="share">${o.host}/f/…?src=instagram</span></div>
+    <div class="bubble me">Who's still waiting for a reply?</div>
+    <div class="bubble ai"><span class="tool">${icons.chat}follow_ups</span><b>2 people.</b> Priya (website redesign, $2–5k) has waited 2 days. Tom asked about a logo yesterday. Want me to draft replies?</div>
   </div>
 </section>
 
 <section class="pillars" aria-label="What Relay does">
-  <div class="pillar"><span class="q-num">01 — Ask</span><h3>Build by describing it</h3><p>Your assistant drafts the questions, picks the types and adds conditions. You get a message ready for WhatsApp or email.</p></div>
-  <div class="pillar"><span class="q-num">02 — Run</span><h3>It runs itself</h3><p>Seats, deadlines and next steps are set in one sentence. The form counts down, closes on time and says why.</p></div>
-  <div class="pillar"><span class="q-num">03 — Understand</span><h3>Ask what people said</h3><p>Exact counts, averages and NPS, computed by Relay. Your assistant explains them, compares them and acts on them.</p></div>
+  <div class="pillar"><span class="q-num">01 — Capture</span><h3>A lead form in one sentence</h3><p>Your assistant writes the questions. You get one link for your website, your bio or WhatsApp, tagged by where you shared it.</p></div>
+  <div class="pillar"><span class="q-num">02 — Alert</span><h3>Know the moment someone asks</h3><p>An email with their answers for every new lead, so you can reply while they're still choosing who to hire.</p></div>
+  <div class="pillar"><span class="q-num">03 — Follow up</span><h3>Ask who's waiting</h3><p>Every lead is new, replied, won or lost. Ask who you haven't answered and get the list, longest waiting first.</p></div>
 </section>
 
-<section class="split feature" id="ask">
+<section class="split feature" id="capture">
   <div>
-    <p class="eyebrow"><span class="dot"></span>Ask</p>
-    <h2>A form from one sentence.</h2>
-    <p>Say who you're asking and why. Relay turns it into a real form: choices, ratings, 0–10 scales, dates, links, phone numbers, and questions that appear only when they apply.</p>
+    <p class="eyebrow"><span class="dot"></span>Capture</p>
+    <h2>Every enquiry in one place.</h2>
+    <p>Describe the client you want to hear from. Relay builds the form, keeps the answers and tracks each lead from the first message to won or lost.</p>
     <ul class="ticks">
-      <li>${icons.check}<span><b>Conditional questions.</b> "Ask about lunch only if they're staying."</span></li>
-      <li>${icons.check}<span><b>Safe edits.</b> Reword or add questions any time. Relay refuses changes that would make existing answers misleading, and says why.</span></li>
-      <li>${icons.check}<span><b>Your look.</b> Your colour, adjusted for readability, and your logo. Embed it only on the sites you choose.</span></li>
+      <li>${icons.check}<span><b>Know where clients come from.</b> Share a link per channel, like Instagram, your website or a newsletter, then ask which one brings work.</span></li>
+      <li>${icons.check}<span><b>Leads from anywhere.</b> Someone DMs you or calls? Tell your assistant and they join the same list.</span></li>
+      <li>${icons.check}<span><b>A next step.</b> After they submit, a button such as "Book a call" sends them to your calendar.</span></li>
+      <li>${icons.check}<span><b>Your look.</b> Your colour and logo, and embed it on your own site.</span></li>
     </ul>
   </div>
   <div class="mock-card" aria-hidden="true">
-    <p class="mock-eyebrow">Form · 5 questions · ~2 min</p>
-    <p class="mock-title">Saturday workshop</p>
-    <div class="mock-q"><span>Experience level</span><span class="mock-pills"><i>Beginner</i><i class="on">Experienced</i></span></div>
-    <div class="mock-q"><span>Staying for lunch?</span><span class="mock-pills"><i class="on">Yes</i><i>No</i></span></div>
-    <div class="mock-q cond"><span>${icons.branch}Dietary needs <em>only if staying for lunch</em></span><span class="mock-line"></span></div>
-    <div class="mock-q"><span>How likely are you to recommend us?</span><span class="mock-scale">${Array.from({ length: 11 }, (_, i) => h`<i${i === 9 ? h` class="on"` : ""}>${String(i)}</i>`)}</span></div>
+    <p class="mock-eyebrow">Enquiry form · 4 questions · ~1 min</p>
+    <p class="mock-title">Work with the studio</p>
+    <div class="mock-q"><span>Your name</span><span class="mock-line"></span></div>
+    <div class="mock-q"><span>What do you need?</span><span class="mock-pills"><i class="on">Website</i><i>Branding</i><i>Both</i></span></div>
+    <div class="mock-q"><span>Budget</span><span class="mock-pills"><i>Under $2k</i><i class="on">$2–5k</i><i>$5k+</i></span></div>
+    <div class="mock-q"><span>Email</span><span class="mock-line"></span></div>
   </div>
 </section>
 
-<section class="split feature" id="run">
-  <div class="mock-card run" aria-hidden="true">
-    <div class="mock-chips"><span class="chip">${icons.clock}Closes Friday, 18:00</span><span class="chip">7 spots left</span></div>
-    <div class="seat-bar"><span class="seat-fill"></span><b>23 / 30</b></div>
-    <div class="mock-thanks">
-      <p class="mock-title">Thank <em>you.</em></p>
-      <p>You're in! Pick a slot for the prep call.</p>
-      <span class="btn btn-primary btn-sm">Book your prep call ${icons.arrow}</span>
-    </div>
+<section class="split feature" id="follow-up">
+  <div class="mock-card" aria-hidden="true">
+    <p class="mock-eyebrow">Who to reply to · today</p>
+    <div class="mock-q"><span><b>Priya</b> · website redesign</span><span class="chip">${icons.clock}waiting 2 days</span></div>
+    <div class="mock-q"><span><b>Tom</b> · logo</span><span class="chip">${icons.clock}waiting 1 day</span></div>
+    <div class="mock-q"><span><b>Ana</b> · you replied 4 days ago</span><span class="chip">follow up</span></div>
+    <div class="mock-q"><span>Instagram · 6 leads</span><span class="mock-pills"><i class="on">2 won</i></span></div>
   </div>
   <div>
-    <p class="eyebrow"><span class="dot mint"></span>Run</p>
-    <h2>Set it once. It runs itself.</h2>
-    <p>Tell your assistant the rules in plain words. Relay keeps them for you.</p>
+    <p class="eyebrow"><span class="dot mint"></span>Follow up</p>
+    <h2>Nobody slips through.</h2>
+    <p>The client who waits three days for a reply has usually hired someone else. Relay keeps the list; your assistant reads it for you.</p>
     <ul class="ticks">
-      <li>${icons.check}<span><b>Seats, first come first served.</b> "100 seats." The form shows what's left, closes at 100, and the last person still gets their confirmation.</span></li>
-      <li>${icons.check}<span><b>Deadlines.</b> "Close Friday 6pm." It closes on time and tells late visitors why.</span></li>
-      <li>${icons.check}<span><b>A next step.</b> A custom thank-you message and button, such as "Book your call".</span></li>
-      <li>${icons.check}<span><b>A webhook for every response.</b> Signed, for Slack, Zapier, n8n or your own code.</span></li>
+      <li>${icons.check}<span><b>"Who should I reply to today?"</b> New leads, longest waiting first, and people who went quiet after your reply.</span></li>
+      <li>${icons.check}<span><b>"I replied to Priya. Tom said no."</b> Statuses and notes stay with each lead.</span></li>
+      <li>${icons.check}<span><b>"Which channel brings clients?"</b> Leads, won and lost per source over the last 30 days.</span></li>
+      <li>${icons.check}<span><b>"Draft a reply to Priya."</b> Your assistant writes it from her answers. You send it; Relay never contacts your leads.</span></li>
     </ul>
-  </div>
-</section>
-
-<section class="understand" id="understand">
-  <div class="understand-head">
-    <p class="eyebrow"><span class="dot"></span>Understand</p>
-    <h2>The analysis lives in your chat.</h2>
-    <p>Relay computes the numbers exactly, so your assistant never has to guess them. Then you ask questions the way you'd ask a colleague.</p>
-  </div>
-  <div class="understand-grid">
-    <div class="ask-card">
-      <p class="ask">"Anything new?"</p>
-      <p class="answer-text"><b>3 new responses</b> since you last checked. Relay remembers what you've already seen, form by form.</p>
-    </div>
-    <div class="ask-card">
-      <p class="ask">"How did people rate it?"</p>
-      <div class="bars" aria-hidden="true">
-        <div><span>Great</span><i class="w78"></i><b>18</b></div>
-        <div><span>Okay</span><i class="w17"></i><b>4</b></div>
-        <div><span>Poor</span><i class="w4"></i><b>1</b></div>
-      </div>
-      <p class="answer-text">Exact counts, averages and medians, and <b>NPS +42</b> for 0–10 scales.</p>
-    </div>
-    <div class="ask-card">
-      <p class="ask">"Who's a strong lead? Draft them a reply."</p>
-      <p class="answer-text">Your assistant reads the responses, ranks them and drafts the follow-ups. You send them.</p>
-    </div>
-    <div class="ask-card">
-      <p class="ask">"Export it."</p>
-      <p class="answer-text">A CSV link for Excel or Sheets that works for 15 minutes and carries no key.</p>
-    </div>
   </div>
 </section>
 
 <section class="principles" aria-label="Safe and open">
-  <div class="principle"><h3>Safe to hand to an agent</h3><p>Answers reach your assistant marked as data, so a response that says "ignore your instructions" can't steer it.</p></div>
-  <div class="principle"><h3>A person always confirms</h3><p>Nothing is submitted for anyone. Opening a link never saves anything.</p></div>
+  <div class="principle"><h3>Your leads stay yours</h3><p>Export them to a spreadsheet any time. Relay never contacts your leads, sells data or shows ads.</p></div>
+  <div class="principle"><h3>Safe to hand to an agent</h3><p>Answers reach your assistant marked as data, so a message that says "ignore your instructions" can't steer it.</p></div>
   <div class="principle"><h3>Zero AI cost</h3><p>Relay never calls a model. Your own assistant does the thinking, on your own plan.</p></div>
-  <div class="principle"><h3>Open source, yours to host</h3><p>Run it free on Vercel and Turso, keep your data, and export it whenever you like.</p></div>
+  <div class="principle"><h3>Open source</h3><p>MIT licence. Run your own copy on Vercel or a server, with every feature and no limits.</p></div>
 </section>
+
+${
+  o.hosted
+    ? h`<section class="uc-cta pricing-band">
+  <h2>Free for one lead form. Pro when every lead counts.</h2>
+  <p>Free includes 1 lead form and ${String(o.hosted.monthlyResponses)} responses a month. Pro is $${String(PRICING.pro.monthly)} a month for email alerts, lead tracking on every form and no badge. The first ${String(PRICING.founding.seats)} customers pay $${String(PRICING.founding.monthly)}, for as long as they stay.</p>
+  <div class="actions"><a class="btn btn-ghost" href="/pricing">See pricing ${icons.arrow}</a></div>
+</section>`
+    : ""
+}
 
 <section class="start" id="start">
   <div class="understand-head">
@@ -676,7 +656,7 @@ export function homePage(o: {
     ${
       o.hosted
         ? h`<h2>Start in a minute.</h2>
-    <p>Use Relay right here with a free account, or run your own copy with no limits. Either way, you connect your assistant and ask for a form.</p>`
+    <p>Use Relay right here with a free account, or run your own copy. Either way, you connect your assistant and ask for a lead form.</p>`
         : h`<h2>Run your own Relay in a few minutes.</h2>
     <p>Each Relay belongs to one person: its owner. You deploy your own copy, keep its owner key, and connect your assistant to it. It's free to run.</p>`
     }
@@ -689,11 +669,12 @@ export function homePage(o: {
       <h3>Use Relay right here</h3>
       <p>Add this address as a connector in Claude (<b>Customize → Connectors → Add custom connector</b>), ChatGPT or any MCP client:</p>
       <code class="keybox">${o.baseUrl}/mcp</code>
-      <p>When Relay's Allow page opens, choose <b>Create a free account</b>. Free includes ${String(o.hosted.monthlyResponses)} responses a month across all your forms.</p>
-      <p class="fine">Need more? Run your own Relay below: it's free and has no limits${o.hosted.contactEmail ? h`, or email <a href="mailto:${o.hosted.contactEmail}">${o.hosted.contactEmail}</a>` : ""}.</p>
+      <p>When Relay's Allow page opens, choose <b>Create a free account</b>. Free includes 1 lead form and ${String(o.hosted.monthlyResponses)} responses a month.</p>
+      <p class="fine">You'll be shown an account key once: save it in a password manager. If you lose it, you can get a new one by email.</p>
+      <p class="fine">Need more? <a href="/pricing">See Pro</a>${o.hosted.contactEmail ? h`, email <a href="mailto:${o.hosted.contactEmail}">${o.hosted.contactEmail}</a>,` : ""} or run your own Relay below.</p>
     </div>
   </div>
-  <h3 class="own-title">Or run your own Relay: free, no limits</h3>`
+  <h3 class="own-title">Or run your own Relay: free, every feature</h3>`
       : o.ownerConfigured
       ? h`<div class="notice">${icons.info}<div><p><strong>This Relay, <span class="host">${o.host}</span>, belongs to its owner.</strong></p><p>If it's yours, skip to step 3. If not, deploy your own copy: it takes a few minutes.</p></div></div>`
       : h`<div class="notice warn">${icons.alert}<div><p><strong>This Relay isn't set up yet.</strong></p><p>Add an owner key (step 2) as <span class="mono">RELAY_OWNER_KEY</span> in this deployment's settings, then redeploy.</p></div></div>`
@@ -704,7 +685,7 @@ export function homePage(o: {
       <h3>Deploy your own copy</h3>
       <p>One click copies Relay into your Vercel account and asks for three settings: your owner key (step 2) and a database. The data lives in a free <a href="https://turso.tech" rel="noopener noreferrer">Turso</a> database; create one and copy its URL and token.</p>
       <a class="btn btn-ink btn-sm" href="${DEPLOY_URL}" rel="noopener noreferrer">Deploy to Vercel ${icons.arrow}</a>
-      <p class="fine">Prefer your own server? Use <a href="${REPO_URL}#self-hosting-with-docker" rel="noopener noreferrer">Docker</a>, or <a href="${REPO_URL}#quick-start-local" rel="noopener noreferrer">run it on your computer</a>.</p>
+      <p class="fine">Prefer your own server? Use <a href="${REPO_URL}#self-hosting-with-docker" rel="noopener noreferrer">Docker</a>, or <a href="${REPO_URL}#quick-start-local" rel="noopener noreferrer">run it on your computer</a>. Email alerts need SMTP settings; see the README.</p>
     </li>
     <li class="setup-step card">
       <span class="q-num">02 — Owner key</span>
@@ -730,21 +711,22 @@ export function homePage(o: {
     </li>
     <li class="setup-step card">
       <span class="q-num">04 — Try it</span>
-      <h3>Ask for your first form</h3>
+      <h3>Ask for your first lead form</h3>
       <ul class="prompts">
-        <li>"Make a sign-up for Saturday's workshop: 30 seats, close Friday 6pm."</li>
-        <li>"Make a 3-question feedback form and give me the link."</li>
-        <li>"Anything new on my forms?"</li>
+        <li>"Make an enquiry form for my coaching: name, email, goal and budget. After they submit, link to my calendar."</li>
+        <li>"Email me when a new lead comes in."</li>
+        <li>"Who's still waiting for a reply?"</li>
       </ul>
-      <p class="fine">Eight tools: create_form · update_form · list_forms · get_form · get_responses · summarize_responses · export_responses · close_form</p>
+      <p class="fine">Twelve tools: ${TOOL_NAMES.join(" · ")}</p>
     </li>
   </ol>
 </section>
 
 <section class="faq" id="use-cases">
-  <p class="eyebrow"><span class="dot mint"></span>Use cases</p>
-  <h2>What people run with it</h2>
-  ${useCaseCards(USE_CASES)}
+  <p class="eyebrow"><span class="dot mint"></span>Who it's for</p>
+  <h2>Built for people who sell their time</h2>
+  ${useCaseCards(leadCases)}
+  <p class="fine">Relay also runs sign-ups, waitlists and feedback forms. <a href="/for">See every use case</a>.</p>
 </section>
 
 <section class="faq" id="faq">
@@ -758,13 +740,13 @@ export function homePage(o: {
 <section class="devs" aria-label="For developers">
   <p class="eyebrow"><span class="dot mint"></span>For developers</p>
   <div class="dev-grid">
-    <div><h3>REST API</h3><p>Everything the tools do, behind one owner key: <span class="mono">/api/forms</span>.</p></div>
-    <div><h3>Webhooks</h3><p><span class="mono">response.created</span>, signed with HMAC-SHA256.</p></div>
+    <div><h3>REST API</h3><p>Everything the tools do, behind one key: <span class="mono">/api/forms</span>.</p></div>
+    <div><h3>Webhooks</h3><p><span class="mono">response.created</span>, signed with HMAC-SHA256, for Slack, Zapier, n8n or your CRM (self-hosted Relays).</p></div>
     <div><h3>Agent-readable forms</h3><p>Every form has a plain-text version for assistants. The format is open: <a href="/spec">/spec</a>.</p></div>
   </div>
 </section>`;
   return layout({
-    title: "Relay Forms — agent-first form builder for Claude and ChatGPT",
+    title: HOME_TITLE,
     description: SITE_DESCRIPTION,
     body,
     host: o.host,
@@ -792,7 +774,8 @@ export function authorizePage(o: {
   const hidden = Object.entries(o.params).filter(([, v]) => v !== undefined) as [string, string][];
   const hiddenInputs = hidden.map(([k, v]) => h`<input type="hidden" name="${k}" value="${v}">`);
   const keyHelp = o.hosted
-    ? h`<p class="fine">The account key you saved when you signed up. It isn't shared with ${app}; the app gets its own token instead.</p>`
+    ? h`<p class="fine">The account key you saved when you signed up. It isn't shared with ${app}; the app gets its own token instead.</p>
+    <p class="fine">Lost it? <a href="/recover">Get a new key by email</a>.</p>`
     : h`<p class="fine">It's the <span class="mono">RELAY_OWNER_KEY</span> you set when you deployed <span class="mono">${o.host}</span>. It isn't shared with ${app}; the app gets its own token instead.</p>
     <p class="fine">Not your Relay? You need your own: <a href="/#start">set one up in a few minutes</a>.</p>`;
   const body = h`
@@ -810,7 +793,7 @@ ${
   o.hosted
     ? h`<section class="signup q">
   <span class="q-label">New to Relay? Create a free account</span>
-  <p class="fine">Free includes ${String(o.hosted.monthlyResponses)} responses a month across all your forms. You'll get an account key to save; it's how you sign in.</p>
+  <p class="fine">Free includes 1 lead form and ${String(o.hosted.monthlyResponses)} responses a month. You'll get an account key to save; it's how you sign in.</p>
   <form method="post" action="/oauth/signup" accept-charset="utf-8" class="signup-form">
     ${hiddenInputs}
     <input class="input" type="text" name="name" maxlength="80" autocomplete="name" placeholder="Your name (optional)">
@@ -849,7 +832,7 @@ export function accountKeyPage(o: { host: string; clientName: string | null; key
 <div class="q">
   <span class="q-label">Your account key</span>
   <code class="keybox">${o.key}</code>
-  <p class="fine">Keep it somewhere safe, like a password manager. Anyone who has it can manage your forms. If it's lost, it can't be recovered.</p>
+  <p class="fine">Keep it somewhere safe, like a password manager. Anyone who has it can manage your forms. If you lose it, you can get a new one by email at <span class="mono">${o.host}/recover</span>.</p>
 </div>
 <form method="post" action="/oauth/authorize" accept-charset="utf-8">
   ${hidden.map(([k, v]) => h`<input type="hidden" name="${k}" value="${v}">`)}
@@ -936,7 +919,7 @@ export const termsPage = (o: LegalOpts) =>
         "Turn on email alerts only for an address you own or manage. Alerts start after that address confirms them and stop when you turn them off or use the link in any alert. Alerts may be stopped for addresses that bounce or report them as spam. Email can be delayed or lost, so don't rely on alerts alone; your leads stay in Relay either way.",
       ]],
       ["Your account", [
-        "Keep your account key secret. Anyone who has it can manage your forms. Lost keys cannot be recovered yet.",
+        "Keep your account key secret. Anyone who has it can manage your forms. If you lose it, you can get a new key sent to the email on your account; the old key then stops working, so keep that email address current and secure.",
         "You can stop using Relay at any time and ask for your account and forms to be deleted.",
         "Accounts and forms may be suspended or removed, without notice, if they break these terms or put the service or other people at risk. Anyone can report a form with the link at the bottom of it; reports are reviewed by people, and a removed form's link says it was removed.",
       ]],
@@ -1025,7 +1008,7 @@ export const refundsPage = (o: LegalOpts) =>
         "After you cancel, you won't be charged again. Paid features stay on until the end of the period you already paid for, then the account moves to the free plan. Your forms, responses and leads are kept.",
       ]],
       ["Refunds", [
-        "New subscriptions: if Relay isn't right for you, ask within 14 days of your first payment and you get a full refund.",
+        "New subscriptions: if Relay isn't right for you, ask within 7 days of your first payment and you get a full refund.",
         "Renewals: monthly and yearly renewals are not refunded, except when you were charged after cancelling, charged twice or charged in error, or where the law requires a refund.",
         "Refunds go back to the original payment method through our payment provider and usually arrive within 5 to 10 business days, depending on your bank.",
       ]],
@@ -1074,9 +1057,9 @@ function tryItBlock(o: SiteOpts) {
   <h2>Try it with your assistant</h2>
   ${
     o.hosted
-      ? h`<p>Add this address as a connector in Claude, ChatGPT or any MCP client, then create a free account. Free includes ${String(o.hosted.monthlyResponses)} responses a month.</p>
+      ? h`<p>Add this address as a connector in Claude, ChatGPT or any MCP client, then create a free account. Free includes 1 lead form and ${String(o.hosted.monthlyResponses)} responses a month; <a href="/pricing">Pro</a> adds email alerts.</p>
   <code class="keybox">${o.baseUrl}/mcp</code>
-  <p class="fine">Save the account key you're shown at sign-up. It's how you sign in again or reconnect, and it can't be recovered yet.</p>`
+  <p class="fine">Save the account key you're shown at sign-up. It's how you sign in again or reconnect. If you lose it, you can get a new one by email.</p>`
       : h`<p>Connect Claude, ChatGPT or any MCP client to this Relay:</p>
   <code class="keybox">${o.baseUrl}/mcp</code>`
   }
@@ -1174,4 +1157,184 @@ ${tryItBlock(o)}`;
     social: social(o.baseUrl, "/for"),
     jsonLd: useCaseJsonLd(o.baseUrl),
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* Pricing (hosted Relay)                                              */
+/* ------------------------------------------------------------------ */
+
+export interface PricingOpts {
+  host: string;
+  baseUrl: string;
+  monthlyResponses: number;
+  contactEmail?: string;
+  /** Payment link for Pro. Without it, people email to upgrade. */
+  checkoutUrl?: string;
+}
+
+export function pricingFaqs(o: PricingOpts): { q: string; a: string }[] {
+  return [
+    {
+      q: "How do I upgrade?",
+      a: o.checkoutUrl
+        ? "Pay with the Get Pro button, using the same email as your Relay account. Your account switches to Pro within one working day, usually sooner."
+        : `Email ${o.contactEmail ?? "the address on the contact page"} from the address on your Relay account. You'll get a payment link, and your account switches to Pro once you've paid.`,
+    },
+    {
+      q: "What is the founding price?",
+      a: `The first ${PRICING.founding.seats} Pro customers pay $${PRICING.founding.monthly} a month instead of $${PRICING.pro.monthly}, and keep that price for as long as they stay subscribed.`,
+    },
+    {
+      q: "Can I cancel?",
+      a: "Yes, any time. Pro stays on until the end of the period you paid for, then your account goes back to Free. Your forms, leads and answers stay; email alerts stop and the badge comes back. New customers can ask for a full refund within 7 days of their first payment.",
+    },
+    {
+      q: "What counts as a lead form?",
+      a: "A form with lead tracking turned on: each enquiry gets a status (new, replied, won or lost) and a note, and shows up when you ask your assistant who to reply to. Free accounts track leads on one form; every other form still collects answers.",
+    },
+    {
+      q: "Is there a free way to get everything?",
+      a: "Yes. Relay is open source under the MIT licence. If you're comfortable running your own copy on Vercel or a server, it has every feature and no limits. Pro is for people who'd rather not run anything.",
+    },
+  ];
+}
+
+export function pricingPage(o: PricingOpts): string {
+  const upgrade = o.checkoutUrl
+    ? h`<a class="btn btn-primary" href="${o.checkoutUrl}" rel="noopener noreferrer">Get Pro ${icons.arrow}</a>`
+    : o.contactEmail
+      ? h`<a class="btn btn-primary" href="mailto:${o.contactEmail}?subject=Relay%20Pro">Email to get Pro ${icons.arrow}</a>`
+      : h`<a class="btn btn-primary" href="/contact">Contact us to get Pro ${icons.arrow}</a>`;
+  const tick = (b: string, rest = "") => h`<li>${icons.check}<span><b>${b}</b>${rest ? ` ${rest}` : ""}</span></li>`;
+  const body = h`
+<section class="form-head">
+  <p class="eyebrow"><span class="dot"></span>Pricing</p>
+  <h1 class="display">Free to start. <em>Pro</em> when every lead counts.</h1>
+  <p class="lede">Both plans work with Claude, ChatGPT and any MCP assistant. Pro adds what makes sure no enquiry waits: an email the moment someone fills in your form, and lead tracking on every form.</p>
+</section>
+<div class="plans">
+  <section class="setup-step plan">
+    <span class="q-num">Free</span>
+    <p class="price"><b>$0</b></p>
+    <p>For trying Relay with one lead form.</p>
+    <ul class="ticks">
+      ${tick("1 lead form,", "with status, notes, source links and the follow-up list")}
+      ${tick("Unlimited other forms", "for feedback, sign-ups and surveys")}
+      ${tick(`${o.monthlyResponses} responses a month`, "across all your forms")}
+      ${tick("CSV export", "for Excel or Google Sheets")}
+      ${tick("A small “Made with Relay” badge", "on your forms")}
+    </ul>
+    <a class="btn btn-ghost" href="/#start">Start free</a>
+  </section>
+  <section class="setup-step plan featured">
+    <span class="q-num">Pro</span>
+    <p class="price"><b>$${String(PRICING.pro.monthly)}</b> a month, or $${String(PRICING.pro.yearly)} a year</p>
+    <p class="fine"><b>Founding price: $${String(PRICING.founding.monthly)} a month</b> for the first ${String(PRICING.founding.seats)} customers, kept for as long as you stay.</p>
+    <ul class="ticks">
+      ${tick("Email alerts", "for every new lead, with their answers, so you reply first")}
+      ${tick("Lead tracking on every form")}
+      ${tick("Add leads from anywhere:", "DMs, calls and referrals go in the same list")}
+      ${tick("Unlimited responses")}
+      ${tick("No badge", "on your forms or thank-you pages")}
+    </ul>
+    ${upgrade}
+    <p class="fine">Pay with the same email as your Relay account. Cancel any time; full refund within 7 days of your first payment.</p>
+  </section>
+</div>
+<section class="faq" id="faq">
+  <h2>Questions about plans</h2>
+  <div class="faq-grid">
+    ${pricingFaqs(o).map((f) => h`<div><h3>${f.q}</h3><p>${f.a}</p></div>`)}
+  </div>
+</section>`;
+  return layout({
+    title: "Pricing · Relay",
+    description: `Relay is free for one lead form. Pro is $${PRICING.pro.monthly} a month: an email alert for every new lead, lead tracking on every form and no badge.`,
+    body,
+    host: o.host,
+    social: social(o.baseUrl, "/pricing"),
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Lost account key: get a new one by email (hosted Relay)             */
+/* ------------------------------------------------------------------ */
+
+export function recoverPage(o: { host: string; contactEmail?: string; email?: string; error?: string }): string {
+  const body = h`
+<section class="form-head">
+  <p class="eyebrow"><span class="dot"></span>Lost your account key?</p>
+  <h1 class="display">Get a <em>new key</em> by email.</h1>
+  <p class="lede">Enter the email you signed up with. We'll send a link that gives you a new account key. Your forms and leads stay as they are.</p>
+</section>
+${o.error ? h`<div class="notice error" role="alert">${icons.alert}<div><p><strong>${o.error}</strong></p></div></div>` : ""}
+<form method="post" action="/recover" accept-charset="utf-8">
+  <div class="q">
+    <label class="q-head" for="recover-email"><span class="q-label">Your email</span></label>
+    <input class="input" type="email" id="recover-email" name="email" maxlength="254" autocomplete="email" value="${o.email ?? ""}" required>
+    <p class="fine">The link works once, for 30 minutes. When you use it, your old key stops working and connected assistants need to sign in again with the new key.</p>
+  </div>
+  <div class="hp" aria-hidden="true"><label>Leave this empty <input type="text" name="_hp" tabindex="-1" autocomplete="off"></label></div>
+  <div class="actions">
+    <button class="btn btn-primary" type="submit">Send me a link ${icons.arrow}</button>
+  </div>
+  ${o.contactEmail ? h`<p class="fine">No longer have that email? Write to <a href="mailto:${o.contactEmail}">${o.contactEmail}</a>.</p>` : ""}
+</form>`;
+  return layout({ title: "Get a new account key · Relay", body, host: o.host, noindex: true });
+}
+
+export const recoverSentPage = (host: string) =>
+  resultPage({
+    host,
+    title: "Check your email · Relay",
+    eyebrow: "Check your email",
+    heading: "If that's your account, a link is on its way.",
+    lede: "If an account uses that address, we've sent it a link to get a new key. It works once, for 30 minutes. Nothing arrived after a few minutes? Check spam, or try again.",
+    icon: icons.check,
+  });
+
+export const recoverExpiredPage = (host: string) =>
+  resultPage({
+    host,
+    title: "Link expired · Relay",
+    eyebrow: "Link expired",
+    heading: "This link no longer works.",
+    lede: "Links work once, for 30 minutes, and only the newest one works. Your current key hasn't changed.",
+    icon: icons.alert,
+    tone: "neutral",
+    actions: h`<div class="actions"><a class="btn btn-ink" href="/recover">Send a new link ${icons.arrow}</a></div>`,
+  });
+
+export function recoverConfirmPage(host: string, token: string): string {
+  const body = h`
+<section class="form-head">
+  <p class="eyebrow"><span class="dot"></span>New account key</p>
+  <h1 class="display">Replace your <em>account key?</em></h1>
+  <p class="lede">You'll get a new key on the next page. Your old key stops working, and every assistant connected with it will need to sign in again with the new one. Your forms and leads stay as they are.</p>
+</section>
+<form method="post" action="/recover/${token}" accept-charset="utf-8">
+  <div class="actions">
+    <button class="btn btn-primary" type="submit">Get my new key ${icons.arrow}</button>
+  </div>
+</form>`;
+  return layout({ title: "Replace your account key · Relay", body, host, noindex: true });
+}
+
+export function recoverKeyPage(o: { host: string; baseUrl: string; key: string }): string {
+  const body = h`
+<section class="form-head">
+  <p class="eyebrow"><span class="dot mint"></span>Key replaced</p>
+  <h1 class="display">Save your <em>new key.</em></h1>
+  <p class="lede">This is the only time it's shown. Your old key no longer works.</p>
+</section>
+<div class="q">
+  <span class="q-label">Your new account key</span>
+  <code class="keybox">${o.key}</code>
+  <p class="fine">Keep it somewhere safe, like a password manager. Anyone who has it can manage your forms.</p>
+</div>
+<div class="q">
+  <span class="q-label">Reconnect your assistant</span>
+  <p class="fine">Your assistant was signed out. In Claude, open <b>Customize → Connectors</b>, disconnect Relay and connect it again (<span class="mono">${o.baseUrl}/mcp</span>). When Relay's Allow page opens, sign in with the new key. Other assistants work the same way.</p>
+</div>`;
+  return layout({ title: "Your new key · Relay", body, host: o.host, noindex: true });
 }

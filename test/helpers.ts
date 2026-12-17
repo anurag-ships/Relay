@@ -13,7 +13,7 @@ export function setup(overrides: Partial<ReturnType<typeof loadConfig>> = {}, op
     ...overrides,
   };
   const db = openDb(":memory:");
-  const relay = createRelay(db, config.baseUrl, { hosted: config.hosted, monthlyResponses: config.monthlyResponses, contactEmail: config.contactEmail, mailer: opts.mailer ?? mailerFor(config) });
+  const relay = createRelay(db, config.baseUrl, { hosted: config.hosted, monthlyResponses: config.monthlyResponses, contactEmail: config.contactEmail, mailer: opts.mailer ?? mailerFor(config), checkoutUrl: config.checkoutUrl });
   const app = createApp(relay, config);
   return { app, relay, db, config };
 }

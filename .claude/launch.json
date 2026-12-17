@@ -4,7 +4,23 @@
     {
       "name": "relay",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 8787
+    },
+    {
+      "name": "relay-hosted",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "env": {
+        "RELAY_HOSTED": "1",
+        "RELAY_CONTACT_EMAIL": "hello@relay.test"
+      },
       "port": 8787
     }
   ]

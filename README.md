@@ -204,6 +204,7 @@ Creator API (Bearer key): `POST /api/forms` · `GET /api/forms` · `GET /api/for
 | `RELAY_HOSTED` | off | Hosted mode: anyone can create a free account on the Allow page when connecting an assistant. Off means one owner (you) |
 | `RELAY_MONTHLY_RESPONSES` | `250` | Hosted mode: responses a free account's forms can take per calendar month (UTC) before they pause |
 | `RELAY_CONTACT_EMAIL` | — | Shown on the legal and contact pages, and in hosted mode to people who reach the free limit |
+| `RELAY_CHECKOUT_URL` | — | Hosted mode: payment link for the Get Pro button on `/pricing` |
 | `RELAY_OPERATOR_NAME` | — | Who runs this Relay (a person or business), named on the terms, privacy, refunds and contact pages |
 | `RELAY_OPERATOR_ADDRESS` | — | Postal address shown on the contact page; payment providers usually ask for one |
 | `RELAY_SMTP_URL` | — | Optional. An SMTP server for lead alerts by email, e.g. `smtps://user:password@smtp.zoho.in:465` (URL-encode special characters). Any provider works. Without it (or `RELAY_EMAIL_FROM`) no email is ever sent |
@@ -232,9 +233,17 @@ Creator API (Bearer key): `POST /api/forms` · `GET /api/forms` · `GET /api/for
 
 Set `RELAY_HOSTED=1` to let anyone use your Relay with a free account:
 
-- **Sign-up happens while connecting.** Someone adds `https://<your-relay>/mcp` as a connector; on Relay's Allow page they choose **Create a free account**, get an account key (shown once, stored only as a hash), and continue. They sign in again later with that key.
+- **Sign-up happens while connecting.** Someone adds `https://<your-relay>/mcp` as a connector; on Relay's Allow page they choose **Create a free account**, get an account key (shown once, stored only as a hash), and continue. They sign in again later with that key. Lost keys are replaced by email at `/recover` (needs email set up): the link works once for 30 minutes, and the new key signs out every assistant that used the old one.
 - **Accounts are separate.** Each account sees and manages only its own forms, through MCP and the API. Respondents reach any form by its link, as before.
 - **Free monthly limit.** A free account's forms take `RELAY_MONTHLY_RESPONSES` (default 250) responses per calendar month in total. At the limit they pause until the 1st: respondents see a polite notice, and the creator's assistant is told to run their own Relay or email `RELAY_CONTACT_EMAIL`. The account gets a warning at 80%.
+- **Free and Pro plans.** Free accounts get 1 lead form (status, notes, follow-ups), no email alerts and no `add_lead`, and their forms show a small "Made with Relay" badge. Pro removes those limits and the monthly response limit. `/pricing` shows the plans; set `RELAY_CHECKOUT_URL` to a payment link (for example from Dodo Payments) for its Get Pro button, or it asks people to email `RELAY_CONTACT_EMAIL`. Until payments switch plans automatically, do it after each payment:
+
+  ```bash
+  npm run accounts -- plan customer@example.com pro   # after they pay
+  npm run accounts -- plan customer@example.com free  # when they cancel
+  ```
+
+  Moving back to Free keeps every form and lead; alerts stop and the badge returns. Self-hosted Relays (without `RELAY_HOSTED`) have no plans: everything is on.
 - **You stay unlimited.** Your `RELAY_OWNER_KEY` is the operator account: no limit, and your existing forms are yours.
 - **Your webhook stays yours.** `RELAY_WEBHOOK_URL` only receives responses to your own forms, never other accounts'.
 

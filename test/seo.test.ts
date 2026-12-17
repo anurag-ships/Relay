@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { faqs } from "../src/views/seo.js";
-import { USE_CASES } from "../src/views/use-cases.js";
+import { LEAD_USE_CASES, USE_CASES } from "../src/views/use-cases.js";
 import { setup } from "./helpers.js";
 
 const hosted = () => setup({ hosted: true, monthlyResponses: 250 });
@@ -18,7 +18,7 @@ describe("search and link previews", () => {
     expect(html).toContain('<link rel="canonical" href="https://relay.test/">');
     expect(html).toContain('<meta property="og:image" content="https://relay.test/assets/og.png">');
     expect(html).toContain('<meta name="twitter:card" content="summary_large_image">');
-    expect(html).toContain("<title>Relay Forms — agent-first form builder for Claude and ChatGPT</title>");
+    expect(html).toContain("<title>Relay · Lead forms that make sure every enquiry gets a reply</title>");
     expect(html).not.toContain('name="robots"');
   });
 
@@ -38,7 +38,7 @@ describe("search and link previews", () => {
     expect(self).not.toContain("What if I lose my account key?");
     const html = await (await hosted().app.request("/")).text();
     expect(html).toContain("What if I lose my account key?");
-    expect(html).toContain("free for up to 250 responses a month");
+    expect(html).toContain("free for 1 lead form and up to 250 responses a month");
   });
 
   it("serves a sitemap of public pages only, linked from robots.txt", async () => {
@@ -68,7 +68,7 @@ describe("search and link previews", () => {
     expect([...bytes.slice(1, 4)].map((b) => String.fromCharCode(b)).join("")).toBe("PNG");
   });
 
-  it("every use case has its own page, linked from the home page, the index and the sitemap", async () => {
+  it("every use case has its own page, linked from the index and the sitemap; lead use cases from the home page", async () => {
     const { app } = hosted();
     const home = await (await app.request("/")).text();
     const index = await (await app.request("/for")).text();
@@ -81,10 +81,10 @@ describe("search and link previews", () => {
       const html = await res.text();
       expect(html).toContain(`<link rel="canonical" href="https://relay.test/for/${u.slug}">`);
       expect(html).toContain("https://relay.test/mcp");
-      expect(html).toContain("can't be recovered yet");
+      expect(html).toContain("If you lose it, you can get a new one by email.");
       expect(jsonLd(html)["@type"]).toBe("BreadcrumbList");
       for (const r of u.related) expect(USE_CASES.some((x) => x.slug === r)).toBe(true);
-      expect(home).toContain(`href="/for/${u.slug}"`);
+      if (LEAD_USE_CASES.includes(u.slug)) expect(home).toContain(`href="/for/${u.slug}"`);
       expect(index).toContain(`href="/for/${u.slug}"`);
       expect(xml).toContain(`<loc>https://relay.test/for/${u.slug}</loc>`);
       titles.add(u.metaTitle);

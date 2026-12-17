@@ -308,8 +308,7 @@ export function oauthRoutes({ relay, config }: Deps) {
     const email = typeof body.email === "string" ? body.email.trim() : "";
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return showApproval(c, checked, "Enter a valid email address to create an account.", 401);
     if (await relay.emailTaken(email)) {
-      const lost = relay.contactEmail ? `, or email ${relay.contactEmail} if you've lost it` : "";
-      return showApproval(c, checked, `An account already uses ${email}. Sign in below with its account key${lost}.`, 401);
+      return showApproval(c, checked, `An account already uses ${email}. Sign in below with its account key, or get a new key at ${base}/recover if you've lost it.`, 401);
     }
     const account = await relay.createAccount({ name: typeof body.name === "string" ? body.name : undefined, email: email || undefined });
     // The key page posts to /oauth/authorize, which then redirects to the app.

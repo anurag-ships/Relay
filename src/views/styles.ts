@@ -490,6 +490,12 @@ pre.code .c { color: var(--muted); }
 .hosted-start { margin-bottom: 28px; }
 .setup-step.featured { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 .own-title { margin: 0 0 14px; font-size: 20px; }
+/* Pricing */
+.plans { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; margin: 8px 0 72px; align-items: start; }
+.plan .ticks { margin: 4px 0 8px; }
+.price { color: var(--text-2); }
+.price b { font-size: 40px; line-height: 1; letter-spacing: -0.02em; color: var(--text); margin-right: 4px; }
+@media (max-width: 720px) { .plans { grid-template-columns: 1fr; } }
 .legal { display: grid; gap: 28px; margin-bottom: 40px; }
 .legal h2 { font-size: 26px; margin-bottom: 10px; }
 .legal p { margin: 0 0 10px; color: var(--text-2); font-size: 16px; line-height: 1.65; }

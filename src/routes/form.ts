@@ -51,7 +51,7 @@ export function formRoutes({ relay, config }: Deps) {
     // Known field ids in the query prefill the form (used by "Edit in the web form").
     const query = toRaw(c.req.queries());
     const values = Object.fromEntries(form.fields.filter((f) => query[f.id]).map((f) => [f.id, query[f.id]!]));
-    return c.html(formPage({ form, links, host, values, errors: {}, spotsLeft: await relay.spotsLeft(form), embed }));
+    return c.html(formPage({ form, links, host, values, errors: {}, spotsLeft: await relay.spotsLeft(form), embed, badge: await relay.showBadge(form) }));
   });
 
   r.post(
@@ -87,7 +87,10 @@ export function formRoutes({ relay, config }: Deps) {
         throw err;
       }
       if (!result.ok) {
-        return c.html(formPage({ form, links: relay.links(form.id, source), host, values: raw, errors: result.errors, spotsLeft: await relay.spotsLeft(form), embed }), 422);
+        return c.html(
+          formPage({ form, links: relay.links(form.id, source), host, values: raw, errors: result.errors, spotsLeft: await relay.spotsLeft(form), embed, badge: await relay.showBadge(form) }),
+          422,
+        );
       }
       // Awaited (with a 3-second cap) because serverless functions may stop once the response is sent.
       // On a hosted Relay the webhook belongs to the operator, so only the operator's forms use it.
@@ -104,7 +107,7 @@ export function formRoutes({ relay, config }: Deps) {
     const form = await relay.findForm(c.req.param("id"));
     if (!form) return c.html(notFoundPage(host), 404);
     if (form.closed_reason === "removed") return c.html(closedPage(host, form), 410);
-    return c.html(thanksPage(host, form, embedding(c, form)));
+    return c.html(thanksPage(host, form, embedding(c, form), await relay.showBadge(form)));
   });
 
   return r;

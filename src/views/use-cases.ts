@@ -30,6 +30,119 @@ export interface UseCase {
 
 export const USE_CASES: UseCase[] = [
   {
+    slug: "freelancers",
+    name: "Freelancers",
+    summary: "One enquiry form for your bio and site, an email for every lead, and a list of who's waiting.",
+    title: "An enquiry form for freelancers that makes sure you reply first",
+    metaTitle: "Client enquiry form for freelancers, with ChatGPT or Claude · Relay",
+    description:
+      "Create a client enquiry form by asking ChatGPT or Claude. Get an email for every new lead, see where clients come from, and ask who's still waiting for a reply.",
+    intro:
+      "Enquiries arrive through your website, Instagram DMs, email and referrals, usually while you're busy with client work. The ones you answer late often hire someone else. With Relay, every enquiry lands in one list, you hear about it the moment it arrives, and your assistant tells you who still needs a reply.",
+    prompt:
+      "Make an enquiry form for my freelance design work: name, email, what they need (website, branding or both), budget and when they want to start. After they submit, show a button to book a call. Email me when someone fills it in.",
+    fields: [
+      ["Name", "Short text"],
+      ["Email", "Email", "checked for a valid address"],
+      ["What do you need?", "Single choice"],
+      ["Budget", "Single choice"],
+      ["When do you want to start?", "Single choice"],
+    ],
+    rules: [
+      "Each enquiry is a lead with a status: new, replied, won or lost, plus your notes.",
+      "An email with the lead's answers for every new enquiry, once you turn alerts on and confirm your address.",
+      "After submitting, people see a \"Book a call\" button linking to your calendar.",
+      "Share a separate link for each place, such as ?src=instagram, to see which one brings clients.",
+    ],
+    asks: [
+      { q: "Who's still waiting for a reply?", a: "New leads, longest waiting first, with how many days each has waited." },
+      { q: "I replied to Priya. Add a note that she wants it by March.", a: "Her status changes to replied, and the note stays with her lead." },
+      { q: "Someone DM'd me on Instagram about a logo. Add them.", a: "The DM becomes a lead in the same list, marked as from Instagram." },
+      { q: "Which channel brings me clients?", a: "Leads, won and lost per source over the last 30 days." },
+    ],
+    tips: [
+      "Ask four or five questions at most. Every extra question loses some people.",
+      "On a hosted Relay, email alerts and more than one lead form are part of Pro. A self-hosted Relay has every feature.",
+    ],
+    related: ["agencies", "coaches", "lead-capture"],
+  },
+  {
+    slug: "agencies",
+    name: "Agencies and studios",
+    summary: "A project brief form with budget and timeline, and one list of every lead the team is handling.",
+    title: "A project enquiry form for agencies, with every lead tracked",
+    metaTitle: "Agency project enquiry form with ChatGPT or Claude · Relay",
+    description:
+      "Create a project enquiry or brief form for your agency by asking ChatGPT or Claude. Track every lead from new to won, get an email per enquiry, and see which channel brings work.",
+    intro:
+      "Small agencies get enquiries from the website, referrals, partners and events, and the details end up spread across inboxes and chats. Relay puts every enquiry in one list with its status and notes, and your assistant can answer \"who haven't we replied to?\" in a second.",
+    prompt:
+      "Make a project enquiry form for our studio: name, company, email, website, services needed (brand, website, campaign), budget range, deadline and anything else we should know. Email me each new enquiry.",
+    fields: [
+      ["Name", "Short text"],
+      ["Company", "Short text"],
+      ["Email", "Email", "checked for a valid address"],
+      ["Website", "Link"],
+      ["Services needed", "Multiple choice"],
+      ["Budget range", "Single choice"],
+      ["Deadline", "Date"],
+      ["Anything else?", "Long text"],
+    ],
+    rules: [
+      "Each enquiry is a lead with a status (new, replied, won or lost) and notes.",
+      "An email with the brief for every new enquiry, sent to the address you confirm.",
+      "Your brand colour and logo, and it can be embedded on your site.",
+      "Referrals and calls can be added to the same list by asking your assistant.",
+    ],
+    asks: [
+      { q: "Which enquiries haven't we answered?", a: "Every new lead, longest waiting first." },
+      { q: "Who did we reply to last week that went quiet?", a: "Leads marked replied three or more days ago that are still open." },
+      { q: "What's the split by budget this month?", a: "Exact counts for each budget range." },
+      { q: "Export all won projects.", a: "A CSV link for Excel or Google Sheets, valid for 15 minutes." },
+    ],
+    tips: [
+      "Relay is one account per person today, not a shared team inbox. Many studios connect the founder's assistant and forward alerts.",
+      "Ask for budget as ranges rather than a number: more people answer.",
+    ],
+    related: ["freelancers", "lead-capture", "job-applications"],
+  },
+  {
+    slug: "coaches",
+    name: "Coaches and consultants",
+    summary: "An application or discovery-call form that sends good fits to your calendar.",
+    title: "A coaching application form that books the right clients",
+    metaTitle: "Coaching application form with ChatGPT or Claude · Relay",
+    description:
+      "Create a coaching application or discovery-call form by asking ChatGPT or Claude. Send people to your calendar, get an email for each application, and ask who to follow up.",
+    intro:
+      "Coaches and consultants often ask a few questions before a discovery call, to check fit and come prepared. The usual setup is a form, a calendar and a spreadsheet, and applications still wait days for an answer. Relay keeps the applications as leads, emails you each one, and your assistant helps you prepare and follow up.",
+    prompt:
+      "Make an application form for my coaching programme: name, email, what they want to change, what they've tried, how soon they want to start, and their budget. After they submit, link to my calendar to book a discovery call.",
+    fields: [
+      ["Name", "Short text"],
+      ["Email", "Email", "checked for a valid address"],
+      ["What do you want to change?", "Long text"],
+      ["What have you tried so far?", "Long text"],
+      ["How soon do you want to start?", "Single choice"],
+      ["Budget", "Single choice"],
+    ],
+    rules: [
+      "After submitting, people see a button to book a discovery call on your calendar.",
+      "Each application is a lead with a status and notes, so you can mark who booked, who you won and who wasn't a fit.",
+      "An email with the answers for every new application.",
+    ],
+    asks: [
+      { q: "Summarise Ana's application before our call.", a: "Your assistant reads her answers and prepares notes for the call." },
+      { q: "Who applied but hasn't heard back?", a: "New applications, longest waiting first." },
+      { q: "Mark Ana as won and note she starts in May.", a: "Her lead moves to won, with the note." },
+    ],
+    tips: [
+      "Relay doesn't book calls itself: the thank-you button sends people to your own calendar link.",
+      "A question about what they've tried helps you spot good fits before the call.",
+    ],
+    related: ["freelancers", "agencies", "lead-capture"],
+  },
+  {
     slug: "event-rsvp",
     name: "Event RSVPs",
     summary: "Sign-ups with a seat limit, a deadline and a link to the venue.",
@@ -335,15 +448,15 @@ export const USE_CASES: UseCase[] = [
       "On a self-hosted Relay, a signed webhook can send each enquiry to Slack, Zapier, n8n or your CRM.",
     ],
     asks: [
-      { q: "Any new enquiries?", a: "Only the ones you haven't seen yet." },
+      { q: "Who's waiting for a reply?", a: "New leads, longest waiting first." },
       { q: "Who's the strongest lead? Draft a reply.", a: "Your assistant ranks the enquiries and drafts replies. You send them." },
       { q: "What's the split by budget?", a: "Exact counts for each range." },
     ],
     tips: [
-      "Relay doesn't email you about new responses. Ask your assistant \"anything new?\" each morning, or use a webhook if you host Relay yourself.",
+      "Turn on email alerts to hear about each enquiry as it arrives, or ask your assistant \"who's waiting for a reply?\" each morning.",
       "Ask fewer questions on enquiry forms than on surveys: every extra question loses some people.",
     ],
-    related: ["waitlist", "job-applications", "customer-feedback"],
+    related: ["freelancers", "agencies", "coaches"],
   },
   {
     slug: "team-pulse",
@@ -380,5 +493,8 @@ export const USE_CASES: UseCase[] = [
     related: ["course-feedback", "customer-feedback", "volunteer-signups"],
   },
 ];
+
+/** Use cases for the people Relay is built for, shown first on the home page. */
+export const LEAD_USE_CASES = ["freelancers", "agencies", "coaches", "lead-capture"];
 
 export const findUseCase = (slug: string) => USE_CASES.find((u) => u.slug === slug);

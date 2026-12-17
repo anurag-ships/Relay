@@ -9,7 +9,7 @@ import { createRelay } from "./service.js";
 const config = loadConfig();
 assertDurableDb(config);
 
-const relay = createRelay(openDb(config.dbUrl, config.dbAuthToken), config.baseUrl, { hosted: config.hosted, monthlyResponses: config.monthlyResponses, contactEmail: config.contactEmail, mailer: mailerFor(config) });
+const relay = createRelay(openDb(config.dbUrl, config.dbAuthToken), config.baseUrl, { hosted: config.hosted, monthlyResponses: config.monthlyResponses, contactEmail: config.contactEmail, mailer: mailerFor(config), checkoutUrl: config.checkoutUrl });
 const app = createApp(relay, config);
 
 export default app;
