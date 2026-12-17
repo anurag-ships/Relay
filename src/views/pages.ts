@@ -39,6 +39,17 @@ export function look(form: StoredForm, embed = false) {
 const embedQs = (embed?: boolean) => (embed ? "?embed=1" : "");
 const newTab = (embed?: boolean) => (embed ? h` target="_blank"` : "");
 
+/**
+ * "Made with Relay" on forms and thank-you pages: how people who answer a form find Relay.
+ * Links carry UTM tags so analytics can count them. Opens a new tab so nobody loses their answers.
+ * Shown on every form for now; paid plans will be able to hide it.
+ */
+const badgeHref = (medium: "form" | "thanks") => `/?utm_source=relay-badge&utm_medium=${medium}`;
+const madeWithBadge = () =>
+  h`<a class="made-with" href="${badgeHref("form")}" target="_blank" rel="noopener">${icons.mark}<span>Made with <b>Relay</b></span></a>`;
+const madeWithCta = () =>
+  h`<p class="made-with-cta"><a href="${badgeHref("thanks")}" target="_blank" rel="noopener">${icons.mark}<span>Need a form like this? <b>Make your own with Relay</b></span> ${icons.arrow}</a></p>`;
+
 function minutes(fields: Field[]): string {
   const secs = fields.reduce((t, f) => t + (f.type === "long_text" ? 45 : 12), 0);
   return `~${Math.max(1, Math.round(secs / 60))} min`;
@@ -143,6 +154,8 @@ export function formPage(o: {
   spotsLeft?: number | null;
   /** Shown inside an iframe on another site. */
   embed?: boolean;
+  /** The "Made with Relay" badge. Defaults to on; paid plans will turn it off. */
+  badge?: boolean;
 }): string {
   const { form, errors } = o;
   const limits = [
@@ -190,6 +203,7 @@ ${
     <p class="fine">Answers are sent to <span class="mono">${o.host}</span>. Nothing is shared until you submit.</p>
   </div>
 </form>
+${o.badge === false ? "" : madeWithBadge()}
 <p class="fine report-note">Never enter a password or card details in a form. <a href="/report/${form.id}" rel="nofollow"${newTab(o.embed)}>Report this form</a></p>
 <p class="fine agent-note">For AI assistants: a plain-text version of this form, with instructions, is at <a href="${o.links.clean}">${o.links.clean}</a>.</p>`;
   return layout({
@@ -349,8 +363,12 @@ export function assistantPage(o: { host: string; form: StoredForm; assistant: As
   });
 }
 
-export function thanksPage(host: string, form: StoredForm, embed = false): string {
+export function thanksPage(host: string, form: StoredForm, embed = false, badge = true): string {
   const ty = form.settings.thank_you;
+  const button =
+    ty?.button_url && ty.button_label
+      ? h`<div class="actions"><a class="btn btn-primary" href="${ty.button_url}" rel="noopener noreferrer"${newTab(embed)}>${ty.button_label} ${icons.arrow}</a><p class="fine">Opens <span class="mono">${hostOf(ty.button_url)}</span></p></div>`
+      : "";
   return resultPage({
     look: look(form, embed),
     host,
@@ -359,10 +377,7 @@ export function thanksPage(host: string, form: StoredForm, embed = false): strin
     heading: h`Thank <em>you.</em>`,
     lede: ty?.message ?? h`Your answers to “${form.title}” were saved. You can close this tab.`,
     icon: icons.check,
-    actions:
-      ty?.button_url && ty.button_label
-        ? h`<div class="actions"><a class="btn btn-primary" href="${ty.button_url}" rel="noopener noreferrer"${newTab(embed)}>${ty.button_label} ${icons.arrow}</a><p class="fine">Opens <span class="mono">${hostOf(ty.button_url)}</span></p></div>`
-        : undefined,
+    actions: button || badge ? h`${button}${badge ? madeWithCta() : ""}` : undefined,
   });
 }
 

@@ -124,3 +124,28 @@ describe("taking a form down", () => {
     vi.restoreAllMocks();
   });
 });
+
+describe("made with Relay", () => {
+  it("shows a quiet badge on forms and a link on the thank-you page, both counted by analytics", async () => {
+    const { app, id } = await withForm();
+    const page = await (await app.request(`/f/${id}`)).text();
+    expect(page).toContain('<a class="made-with" href="/?utm_source=relay-badge&amp;utm_medium=form" target="_blank" rel="noopener">');
+    expect(page).toContain("Made with <b>Relay</b>");
+    expect(await (await app.request(`/f/${id}?embed=1`)).text()).toContain('class="made-with"');
+
+    const thanks = await (await app.request(`/f/${id}/thanks`)).text();
+    expect(thanks).toContain('href="/?utm_source=relay-badge&amp;utm_medium=thanks"');
+    expect(thanks).toContain("Make your own with Relay");
+    expect(thanks).toContain("Thanks from the bank");
+  });
+
+  it("can be turned off, for paid plans later", async () => {
+    const { formPage, thanksPage } = await import("../src/views/pages.js");
+    const { relay, id } = await withForm();
+    const f = (await relay.findForm(id))!;
+    const html = formPage({ form: f, links: relay.links(id), host: "relay.test", values: {}, errors: {}, spotsLeft: null, badge: false });
+    expect(html).not.toContain('class="made-with"');
+    expect(thanksPage("relay.test", f, false, false)).not.toContain("made-with-cta");
+  });
+});
+

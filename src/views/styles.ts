@@ -302,6 +302,20 @@ body.embedded .shell { padding-top: 24px; }
 .assist-other .fine { margin-top: 6px; }
 .assist-other .textarea.message { field-sizing: fixed; min-width: 0; width: 100%; height: 220px; overflow-y: auto; }
 .agent-note { margin-top: 28px; overflow-wrap: anywhere; }
+/* "Made with Relay": quiet under the form, a little more visible on the thank-you page. */
+.made-with {
+  display: inline-flex; align-items: center; gap: 7px; margin-top: 28px;
+  padding: 6px 11px 6px 8px; border: 1px solid var(--line); border-radius: 999px;
+  font-size: 12.5px; color: var(--text-3); text-decoration: none; background: var(--surface, transparent);
+}
+.made-with svg { width: 15px; height: 15px; flex: none; }
+.made-with b { font-weight: 600; color: var(--text-2); }
+.made-with:hover { color: var(--text-2); border-color: var(--text-3); }
+.made-with-cta { margin: 36px 0 0; font-size: 14px; }
+.made-with-cta a { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); text-decoration: none; }
+.made-with-cta svg { width: 16px; height: 16px; flex: none; }
+.made-with-cta b { font-weight: 600; color: var(--primary); }
+.made-with-cta a:hover b { text-decoration: underline; }
 .report-note { margin-top: 12px; }
 
 .handoff .q-meta { margin: 0 0 10px; }
