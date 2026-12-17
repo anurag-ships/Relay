@@ -81,7 +81,8 @@ export interface StoredForm {
   /** Effective status: a form past its deadline or at its response limit counts as closed. */
   status: "open" | "closed";
   /** "paused": a free hosted account reached its monthly response limit. */
-  closed_reason?: "closed" | "deadline" | "full" | "paused";
+  /** removed: the operator took the form down for breaking the terms. */
+  closed_reason?: "closed" | "deadline" | "full" | "paused" | "removed";
   created_at: number;
   /** The account that owns the form; "owner" is the operator (RELAY_OWNER_KEY). */
   owner: string;
@@ -161,6 +162,17 @@ function whoIs(fields: { id: string; type: string; label: string }[], answers: A
   return pick ? clip(text(pick)!, 80) : null;
 }
 
+/** What someone can report a form for. */
+export const REPORT_REASONS = ["phishing", "spam", "impersonation", "illegal", "other"] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+export const REPORT_REASON_LABELS: Record<ReportReason, string> = {
+  phishing: "It asks for passwords, card or bank details (phishing)",
+  spam: "Spam or a scam",
+  impersonation: "It pretends to be someone else",
+  illegal: "Illegal, hateful or harmful content",
+  other: "Something else",
+};
+
 export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {}) {
   const q = makeQueries(db);
 
@@ -223,7 +235,8 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
     if (!row) return null;
     const settings = (row.settings ? JSON.parse(row.settings) : {}) as FormSettings;
     let closed_reason: StoredForm["closed_reason"];
-    if (row.status === "closed") closed_reason = "closed";
+    if (row.blocked_at != null) closed_reason = "removed";
+    else if (row.status === "closed") closed_reason = "closed";
     else if (settings.closes_at && Date.parse(settings.closes_at) <= Date.now()) closed_reason = "deadline";
     else if (settings.max_responses && Number((await q.stats(row.id)).n) >= settings.max_responses) closed_reason = "full";
     const owner = row.owner_id ?? OPERATOR;
@@ -397,7 +410,8 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
         forms: (await q.listForms(owner)).map((f) => ({
           id: f.id,
           title: f.title,
-          status: effectiveStatus(f.status, f.settings, Number(f.response_count)),
+          status: f.blocked_at != null ? ("closed" as const) : effectiveStatus(f.status, f.settings, Number(f.response_count)),
+          ...(f.blocked_at != null && { closed_reason: "removed" as const }),
           ...(f.settings && JSON.parse(f.settings).lead_form && { lead_form: true }),
           response_count: Number(f.response_count),
           new_responses: Number(f.new_count),
@@ -647,6 +661,72 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
         answers: JSON.parse(r.answers) as Answers,
       }));
       return { filename: exportFilename(form.title), count: rows.length, csv: responsesCsv(form.fields, rows, { lead }) };
+    },
+
+    /**
+     * Someone reports a form as abusive. Saved, then emailed to the operator (RELAY_CONTACT_EMAIL)
+     * when email is set up. Reports never take a form down by themselves: the operator decides.
+     */
+    async reportForm(id: string, input: { reason?: unknown; details?: unknown; email?: unknown }) {
+      const form = await findForm(id);
+      if (!form) throw new RelayError(404, "Form not found.");
+      const reason = typeof input.reason === "string" ? input.reason : "";
+      if (!(REPORT_REASONS as readonly string[]).includes(reason)) throw new RelayError(400, "Choose what's wrong with this form.");
+      const details = typeof input.details === "string" ? clip(cleanText(input.details, { multiline: true }), 1000) || null : null;
+      const rawEmail = typeof input.email === "string" ? cleanText(input.email).toLowerCase() : "";
+      if (rawEmail && (!EMAIL_RE.test(rawEmail) || rawEmail.length > 254)) throw new RelayError(400, "That email address doesn't look right. Leave it empty if you'd rather not give one.");
+      const email = rawEmail || null;
+      const reportId = randomId(16);
+      await q.insertReport({ id: reportId, formId: id, reason, details, email, at: now() });
+      if (hosting.mailer && hosting.contactEmail) {
+        await hosting.mailer.send({
+          to: hosting.contactEmail,
+          subject: `Form reported: ${clip(form.title, 60)} (${reason})`,
+          ...(email && { replyTo: email }),
+          text: [
+            `A form on ${host} was reported.`,
+            "",
+            `Form: ${form.title}`,
+            `Link: ${baseUrl}/f/${form.id}`,
+            `Reason: ${REPORT_REASON_LABELS[reason as ReportReason]}`,
+            `Details: ${details ?? "(none)"}`,
+            `Reporter: ${email ?? "(no email given)"}`,
+            `Already taken down: ${form.closed_reason === "removed" ? "yes" : "no"}`,
+            "",
+            "Take it down:",
+            `npm run moderate -- block ${form.id} "${reason}"`,
+          ].join("\n"),
+        });
+      }
+      return { ok: true as const, report_id: reportId };
+    },
+
+    /** Recent reports, newest first (operator only, from the command line). */
+    async listReports(limit = 20) {
+      return (await q.listReports(Math.min(Math.max(limit, 1), 200))).map((r) => ({
+        id: r.id,
+        form_id: r.form_id,
+        form_title: r.form_title,
+        form_exists: r.form_title !== null,
+        taken_down: r.blocked_at != null,
+        reason: r.reason,
+        details: r.details,
+        reporter_email: r.reporter_email,
+        reported_at: iso(Number(r.created_at)),
+      }));
+    },
+
+    /** Take a form down (operator only). Its pages say it was removed and it takes no responses. */
+    async blockForm(id: string, reason: string) {
+      const clean = clip(cleanText(reason || "Breaks the terms of use"), 200);
+      if (!(await q.setBlocked(id, clean, now()))) throw new RelayError(404, "Form not found.");
+      return { form_id: id, taken_down: true, reason: clean };
+    },
+
+    /** Put a form back after a takedown (operator only). */
+    async unblockForm(id: string) {
+      if (!(await q.setBlocked(id, null, now()))) throw new RelayError(404, "Form not found.");
+      return { form_id: id, taken_down: false };
     },
 
     /**

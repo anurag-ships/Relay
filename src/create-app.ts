@@ -11,6 +11,7 @@ import { exportRoutes } from "./routes/export.js";
 import { FORM_ACTION_HEADER, FRAME_ANCESTORS_HEADER, type Deps } from "./routes/deps.js";
 import { oauthRoutes } from "./oauth.js";
 import { formRoutes } from "./routes/form.js";
+import { reportRoutes } from "./routes/report.js";
 import { reviewRoutes } from "./routes/review.js";
 import type { Relay } from "./service.js";
 import { contactPage, errorPage, homePage, notFoundPage, privacyPage, refundsPage, termsPage, useCasePage, useCasesIndexPage } from "./views/pages.js";
@@ -178,6 +179,7 @@ export function createApp(relay: Relay, config: Config) {
   app.route("/", claudeRoutes(deps));
   app.route("/", apiRoutes(deps));
   app.route("/", alertRoutes(deps));
+  app.route("/", reportRoutes(deps));
   app.route("/", exportRoutes(deps));
   app.route("/", oauthRoutes(deps));
   app.route("/", mcpRoutes(deps));

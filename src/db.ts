@@ -18,7 +18,9 @@ const SCHEMA = [
     settings    TEXT,                       -- JSON object: thank_you, closes_at, max_responses
     owner_id    TEXT,                       -- account that owns the form; null means the operator ("owner")
     status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
-    created_at  INTEGER NOT NULL            -- unix seconds
+    created_at  INTEGER NOT NULL,           -- unix seconds
+    blocked_at  INTEGER,                    -- set by the operator to take a form down for abuse; only they can undo it
+    blocked_reason TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS responses (
     id           TEXT PRIMARY KEY,
@@ -60,6 +62,17 @@ const SCHEMA = [
     form_id  TEXT PRIMARY KEY REFERENCES forms(id) ON DELETE CASCADE,
     last_seq INTEGER NOT NULL
   )`,
+  // Reports from people who think a form is abusive (phishing, spam, scams). Kept after a form is
+  // deleted, as a record. No network address is stored.
+  `CREATE TABLE IF NOT EXISTS form_reports (
+    id             TEXT PRIMARY KEY,
+    form_id        TEXT NOT NULL,
+    reason         TEXT NOT NULL,
+    details        TEXT,
+    reporter_email TEXT,
+    created_at     INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS form_reports_by_form ON form_reports (form_id, created_at)`,
   // Lead alerts: one confirmed address per account. A new address waits in pending_email until
   // its owner clicks the confirmation link, so alerts never go to an address nobody confirmed.
   `CREATE TABLE IF NOT EXISTS alert_emails (
@@ -103,6 +116,19 @@ export interface FormRow {
   owner_id: string | null;
   status: "open" | "closed";
   created_at: number;
+  blocked_at: number | null;
+  blocked_reason: string | null;
+}
+
+export interface ReportRow {
+  id: string;
+  form_id: string;
+  reason: string;
+  details: string | null;
+  reporter_email: string | null;
+  created_at: number;
+  form_title: string | null;
+  blocked_at: number | null;
 }
 
 export interface FormListRow {
@@ -111,6 +137,7 @@ export interface FormListRow {
   status: "open" | "closed";
   settings: string | null;
   created_at: number;
+  blocked_at: number | null;
   response_count: number;
   new_count: number;
 }
@@ -137,6 +164,12 @@ export function makeQueries(db: DB) {
       const cols = (await db.execute("PRAGMA table_info(forms)")).rows.map((r) => String(r.name));
       if (!cols.includes("owner_id")) {
         await db.execute("ALTER TABLE forms ADD COLUMN owner_id TEXT").catch((e: Error) => {
+          if (!/duplicate column/i.test(e.message)) throw e;
+        });
+      }
+      for (const [col, type] of [["blocked_at", "INTEGER"], ["blocked_reason", "TEXT"]] as const) {
+        if (cols.includes(col)) continue;
+        await db.execute(`ALTER TABLE forms ADD COLUMN ${col} ${type}`).catch((e: Error) => {
           if (!/duplicate column/i.test(e.message)) throw e;
         });
       }
@@ -169,7 +202,7 @@ export function makeQueries(db: DB) {
   return {
     init,
 
-    insertForm: (row: Omit<FormRow, "status">) =>
+    insertForm: (row: Omit<FormRow, "status" | "blocked_at" | "blocked_reason">) =>
       run(`INSERT INTO forms (id, title, description, fields, settings, owner_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?)`, [
         row.id,
         row.title,
@@ -181,11 +214,34 @@ export function makeQueries(db: DB) {
       ]),
 
     getForm: (id: string) =>
-      one<FormRow>(`SELECT id, title, description, fields, settings, owner_id, status, created_at FROM forms WHERE id = ?`, [id]),
+      one<FormRow>(`SELECT id, title, description, fields, settings, owner_id, status, created_at, blocked_at, blocked_reason FROM forms WHERE id = ?`, [id]),
+
+    insertReport: (r: { id: string; formId: string; reason: string; details: string | null; email: string | null; at: number }) =>
+      run(`INSERT INTO form_reports (id, form_id, reason, details, reporter_email, created_at) VALUES (?, ?, ?, ?, ?, ?)`, [
+        r.id,
+        r.formId,
+        r.reason,
+        r.details,
+        r.email,
+        r.at,
+      ]),
+
+    /** Newest reports first, with the form's title and whether it is already taken down. */
+    listReports: (limit: number) =>
+      all<ReportRow>(
+        `SELECT r.id, r.form_id, r.reason, r.details, r.reporter_email, r.created_at, f.title AS form_title, f.blocked_at
+           FROM form_reports r LEFT JOIN forms f ON f.id = r.form_id
+          ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?`,
+        [limit],
+      ),
+
+    /** Take a form down (reason set) or put it back (null). Returns rows changed. */
+    setBlocked: (id: string, reason: string | null, at: number) =>
+      run(`UPDATE forms SET blocked_at = ?, blocked_reason = ? WHERE id = ?`, [reason === null ? null : at, reason, id]),
 
     listForms: (owner: string) =>
       all<FormListRow>(
-        `SELECT f.id, f.title, f.status, f.settings, f.created_at,
+        `SELECT f.id, f.title, f.status, f.settings, f.created_at, f.blocked_at,
                 (SELECT COUNT(*) FROM responses r WHERE r.form_id = f.id) AS response_count,
                 (SELECT COUNT(*) FROM responses r WHERE r.form_id = f.id
                     AND r.rowid > COALESCE((SELECT last_seq FROM form_reads WHERE form_id = f.id), 0)) AS new_count

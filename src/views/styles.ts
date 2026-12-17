@@ -302,6 +302,7 @@ body.embedded .shell { padding-top: 24px; }
 .assist-other .fine { margin-top: 6px; }
 .assist-other .textarea.message { field-sizing: fixed; min-width: 0; width: 100%; height: 220px; overflow-y: auto; }
 .agent-note { margin-top: 28px; overflow-wrap: anywhere; }
+.report-note { margin-top: 12px; }
 
 .handoff .q-meta { margin: 0 0 10px; }
 .handoff .q-label { display: block; margin: 0 0 12px; }

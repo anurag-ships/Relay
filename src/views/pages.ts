@@ -190,6 +190,7 @@ ${
     <p class="fine">Answers are sent to <span class="mono">${o.host}</span>. Nothing is shared until you submit.</p>
   </div>
 </form>
+<p class="fine report-note">Never enter a password or card details in a form. <a href="/report/${form.id}" rel="nofollow"${newTab(o.embed)}>Report this form</a></p>
 <p class="fine agent-note">For AI assistants: a plain-text version of this form, with instructions, is at <a href="${o.links.clean}">${o.links.clean}</a>.</p>`;
   return layout({
     title: form.title,
@@ -382,7 +383,18 @@ export function formatInstant(iso: string): string {
 }
 
 export const closedPage = (host: string, form: StoredForm, embed = false) =>
-  resultPage({
+  // A removed form keeps none of its own title or branding: it may have been made to imitate someone.
+  form.closed_reason === "removed"
+    ? resultPage({
+        host,
+        title: "Form removed · Relay",
+        eyebrow: "Removed",
+        heading: "This form was removed.",
+        lede: "It was taken down for breaking Relay's terms of use. Don't send its creator passwords, card details or other private information.",
+        icon: icons.lock,
+        tone: "neutral",
+      })
+    : resultPage({
     look: look(form, embed),
     host,
     title: `Closed · ${form.title}`,
@@ -459,6 +471,49 @@ export function alertLinkPage(o: { host: string; kind: "confirm" | "off"; token:
 </form>`,
   });
 }
+
+/** The form people use to report an abusive form. Plain Relay look, never the reported form's branding. */
+export function reportPage(o: {
+  host: string;
+  form: StoredForm;
+  values: Record<string, string[]>;
+  errors: Record<string, string>;
+  reasons: { key: string; label: string }[];
+}): string {
+  const fields: Field[] = [
+    { id: "reason", type: "single_choice", label: "What's wrong with it?", required: true, options: o.reasons.map((r) => r.label) },
+    { id: "details", type: "long_text", label: "Anything else we should know?", required: false },
+    { id: "email", type: "email", label: "Your email, if you'd like a reply", required: false },
+  ];
+  const body = h`
+<section class="form-head">
+  <p class="eyebrow"><span class="dot"></span>Report a form</p>
+  <h1 class="display">Report “${o.form.title}”</h1>
+  <p class="lede">Tell us if this form is phishing, spam, a scam, or pretends to be someone else. Reports go to the people who run Relay at ${o.host}, not to the form's creator.</p>
+</section>
+${o.errors._form ? h`<p class="q-error" role="alert">${o.errors._form}</p>` : ""}
+<form method="post" action="/report/${o.form.id}" accept-charset="utf-8">
+  <div class="questions">
+    ${fields.map((f, i) => fieldBlock(f, i, o.values[f.id] ?? [], o.errors[f.id], fields))}
+  </div>
+  ${honeypot}
+  <div class="actions">
+    <button class="btn btn-primary" type="submit">Send report</button>
+    <p class="fine">If you entered a password or card details in this form, change that password or call your bank now.</p>
+  </div>
+</form>`;
+  return layout({ title: `Report a form · Relay`, body, host: o.host, noindex: true });
+}
+
+export const reportThanksPage = (host: string) =>
+  resultPage({
+    host,
+    title: "Report sent · Relay",
+    eyebrow: "Report sent",
+    heading: "Thanks for telling us.",
+    lede: "We'll look at this form and take it down if it breaks the rules. If you entered a password or card details in it, change that password or call your bank now.",
+    icon: icons.check,
+  });
 
 export const rateLimitedPage = (host: string) =>
   resultPage({
@@ -868,7 +923,7 @@ export const termsPage = (o: LegalOpts) =>
       ["Your account", [
         "Keep your account key secret. Anyone who has it can manage your forms. Lost keys cannot be recovered yet.",
         "You can stop using Relay at any time and ask for your account and forms to be deleted.",
-        "Accounts and forms may be suspended or removed, without notice, if they break these terms or put the service or other people at risk.",
+        "Accounts and forms may be suspended or removed, without notice, if they break these terms or put the service or other people at risk. Anyone can report a form with the link at the bottom of it; reports are reviewed by people, and a removed form's link says it was removed.",
       ]],
       ["Paid plans and billing", [
         "If you subscribe to a paid plan, the price, billing period and any taxes are shown before you pay. The subscription renews automatically at the end of each period until you cancel.",
@@ -904,6 +959,7 @@ export const privacyPage = (o: LegalOpts & { analytics?: boolean }) =>
         "Accounts: your email, an optional name, and a one-way hash of the account key (the key itself is never stored). The email is used to identify your account and to contact you about it.",
         "Paid plans: your plan, its status and the payment provider's reference for your subscription. Card and bank details go to the payment provider, never to Relay.",
         "Connections: assistants you connect, and their sign-in codes and tokens, stored only as one-way hashes.",
+        "Reports: if you report a form, what you chose, any details you wrote and your email if you gave one, so the report can be checked and answered. Your network address is not stored with it.",
         "Request logs record the method, page and result of each request, never query strings or answers. Network addresses are used briefly, in memory, to limit abuse, and are not saved with responses.",
       ]],
       ["Who controls response data", [

@@ -103,6 +103,7 @@ export function formRoutes({ relay, config }: Deps) {
   r.get("/f/:id/thanks", async (c) => {
     const form = await relay.findForm(c.req.param("id"));
     if (!form) return c.html(notFoundPage(host), 404);
+    if (form.closed_reason === "removed") return c.html(closedPage(host, form), 410);
     return c.html(thanksPage(host, form, embedding(c, form)));
   });
 

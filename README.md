@@ -118,6 +118,7 @@ The SQLite file lives at `/data/relay.db` on the volume. **Back it up.** To use 
 - **Editing:** `update_form` keeps the link and refuses changes that would make existing answers misleading.
 - **Where responses come from:** ask for a link per post or channel (`source: "linkedin-pricing-post"`) and each response records it (`?src=…`), including answers made through ChatGPT or Claude. `summarize_responses` counts responses per source.
 - **Lead forms:** `lead_form: true` gives each response a status (new, replied, won, lost) and a note. Say "mark Priya as replied" and the assistant calls `update_lead`; `get_responses` with `status: "new"` lists who is still waiting, and the summary counts leads and wins per source. Leads from DMs or calls go in with `add_lead` ("add Priya from Instagram, she wants a logo"), so every lead is in one list. Ask "who should I reply to today?" and `follow_ups` lists who's waiting longest, who you replied to 3+ days ago without an answer, and which sources bring clients. Say "email me when a lead comes in" and `email_alerts` sends a confirmation link; once confirmed, each new lead arrives by email and replying answers them directly.
+- **Abuse reports:** every form links to "Report this form". Reports are saved and emailed to `RELAY_CONTACT_EMAIL` (when email is set up); `npm run moderate -- reports` lists them and `npm run moderate -- block <form-id> [reason]` takes a form down. A removed form keeps none of its branding and takes no responses.
 - **Export and events:** CSV export, and an optional webhook for every new response.
 
 ## Connecting Claude
@@ -247,6 +248,14 @@ npm run forms:delete -- <form-id> --yes    # deletes the form and all its respon
 ```
 
 In Docker: `docker compose exec relay node dist/cli/delete-form.js <form-id> --yes`. Or call `DELETE /api/forms/:id` with the owner key.
+
+If you host Relay for other people, check abuse reports quickly: a phishing form on your domain can get the whole domain flagged by browsers.
+
+```bash
+npm run moderate -- reports                     # newest reports, and whether each form is still live
+npm run moderate -- block <form-id> "phishing"  # take a form down
+npm run moderate -- unblock <form-id>           # put it back
+```
 
 ## Development
 
