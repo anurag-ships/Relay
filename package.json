@@ -12,7 +12,8 @@
     "accounts": "tsx src/cli/accounts.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "spec": "node scripts/build-spec.mjs"
+    "spec": "node scripts/build-spec.mjs",
+    "plugin": "node scripts/build-plugin.mjs"
   },
   "author": "",
   "license": "MIT",

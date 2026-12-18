@@ -205,6 +205,7 @@ Creator API (Bearer key): `POST /api/forms` · `GET /api/forms` · `GET /api/for
 | `RELAY_MONTHLY_RESPONSES` | `250` | Hosted mode: responses a free account's forms can take per calendar month (UTC) before they pause |
 | `RELAY_CONTACT_EMAIL` | — | Shown on the legal and contact pages, and in hosted mode to people who reach the free limit |
 | `RELAY_CHECKOUT_URL` | — | Hosted mode: payment link for the Get Pro button on `/pricing` |
+| `RELAY_OPENAI_CHALLENGE` | — | Token from OpenAI's domain check, served at `/.well-known/openai-apps-challenge` |
 | `RELAY_OPERATOR_NAME` | — | Who runs this Relay (a person or business), named on the terms, privacy, refunds and contact pages |
 | `RELAY_OPERATOR_ADDRESS` | — | Postal address shown on the contact page; payment providers usually ask for one |
 | `RELAY_SMTP_URL` | — | Optional. An SMTP server for lead alerts by email, e.g. `smtps://user:password@smtp.zoho.in:465` (URL-encode special characters). Any provider works. Without it (or `RELAY_EMAIL_FROM`) no email is ever sent |
@@ -235,7 +236,7 @@ Set `RELAY_HOSTED=1` to let anyone use your Relay with a free account:
 
 - **Sign-up happens while connecting.** Someone adds `https://<your-relay>/mcp` as a connector; on Relay's Allow page they choose **Create a free account**, get an account key (shown once, stored only as a hash), and continue. They sign in again later with that key. Lost keys are replaced by email at `/recover` (needs email set up): the link works once for 30 minutes, and the new key signs out every assistant that used the old one.
 - **Accounts are separate.** Each account sees and manages only its own forms, through MCP and the API. Respondents reach any form by its link, as before.
-- **Free monthly limit.** A free account's forms take `RELAY_MONTHLY_RESPONSES` (default 250) responses per calendar month in total. At the limit they pause until the 1st: respondents see a polite notice, and the creator's assistant is told to run their own Relay or email `RELAY_CONTACT_EMAIL`. The account gets a warning at 80%.
+- **Free monthly limit.** A free account's forms take `RELAY_MONTHLY_RESPONSES` (default 250) responses per calendar month in total. At the limit they pause until the 1st: respondents see a polite notice, and the creator's assistant is told when they restart, with a link to `/plans` and `RELAY_CONTACT_EMAIL`. The account gets a warning at 80%.
 - **Free and Pro plans.** Free accounts get 1 lead form (status, notes, follow-ups), no email alerts and no `add_lead`, and their forms show a small "Made with Relay" badge. Pro removes those limits and the monthly response limit. `/pricing` shows the plans; set `RELAY_CHECKOUT_URL` to a payment link (for example from Dodo Payments) for its Get Pro button, or it asks people to email `RELAY_CONTACT_EMAIL`. Until payments switch plans automatically, do it after each payment:
 
   ```bash
@@ -246,6 +247,17 @@ Set `RELAY_HOSTED=1` to let anyone use your Relay with a free account:
   Moving back to Free keeps every form and lead; alerts stop and the badge returns. Self-hosted Relays (without `RELAY_HOSTED`) have no plans: everything is on.
 - **You stay unlimited.** Your `RELAY_OWNER_KEY` is the operator account: no limit, and your existing forms are yours.
 - **Your webhook stays yours.** `RELAY_WEBHOOK_URL` only receives responses to your own forms, never other accounts'.
+
+### Listing it in assistant directories
+
+`/help` is the documentation page the directories ask for. `/plans` says what each plan includes without prices: messages inside an assistant link there, because the directories don't allow links that sell an upgrade.
+
+```bash
+npm run accounts -- demo reviewer@example.com       # a Pro account with sample leads, for reviewers
+npm run plugin -- --publisher "Your verified name"  # ChatGPT plugin ZIP, in dist/
+```
+
+The package is built from `plugin/`, which points at tryrelay.xyz. Change the addresses there to list your own Relay.
 
 ## Your data duties
 
@@ -285,6 +297,7 @@ npm run spec      # after editing docs/agent-forms.md, copies it into src/spec.t
 | `src/routes/` | HTTP routes: forms, review, assistant links, API, export |
 | `src/views/` | Server-rendered pages, styles and the one page script |
 | `src/clean.ts` | The plain-text version of a form for assistants |
+| `plugin/` | ChatGPT plugin listing, test cases and icon |
 | `docs/agent-forms.md` | The agent-forms spec, also served at `/spec` |
 | `test/` | Vitest suites |
 

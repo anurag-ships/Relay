@@ -14,7 +14,7 @@ export const FREE_LIMITS = {
   leadForms: 1,
 } as const;
 
-/** One line for each paid feature, used in refusals and on the pricing page. */
+/** One line for each paid feature, used in refusals. */
 export const PRO_FEATURES = {
   leadForms: "lead tracking on more than one form",
   alerts: "email alerts for new leads",

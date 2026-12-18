@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "relay": {
+      "type": "streamable-http",
+      "url": "https://tryrelay.xyz/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://tryrelay.xyz/oauth/authorize",
+            "tokenUrl": "https://tryrelay.xyz/oauth/token",
+            "registrationUrl": "https://tryrelay.xyz/oauth/register",
+            "client": { "mode": "dcr" }
+          }
+        }
+      }
+    }
+  }
+}

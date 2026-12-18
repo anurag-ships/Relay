@@ -182,7 +182,7 @@ export function oauthRoutes({ relay, config }: Deps) {
       revocation_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
       scopes_supported: [SCOPE],
       authorization_response_iss_parameter_supported: true,
-      service_documentation: `${base}/`,
+      service_documentation: `${base}/help`,
     });
   r.get("/.well-known/oauth-authorization-server", serverMetadata);
   r.get("/.well-known/oauth-authorization-server/mcp", serverMetadata);

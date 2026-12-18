@@ -1,0 +1,96 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "relay-forms",
+  "version": "1.0.0",
+  "description": "Make lead forms, see who is waiting for a reply and keep track of every enquiry.",
+  "author": {
+    "name": "Set by scripts/build-plugin.mjs",
+    "url": "https://tryrelay.xyz"
+  },
+  "homepage": "https://tryrelay.xyz",
+  "repository": "https://github.com/anurag-ships/Relay",
+  "license": "MIT",
+  "keywords": ["forms", "leads", "enquiries", "follow-up", "freelancers", "agencies", "coaches"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Relay Forms",
+        "shortDescription": "Lead forms and follow-ups",
+        "longDescription": "Relay Forms helps freelancers, agencies and coaches keep track of enquiries. Ask for a lead form and get a link to share. Each answer becomes a lead with a status (new, replied, won or lost) and a note. Ask who is waiting for a reply, which follow-ups are due and which channel brings clients, or export everything as a CSV file.\n\nYou can also make ordinary forms for feedback, sign-ups and surveys.\n\nRelay Forms needs a Relay account, which you can create while connecting. It only reads forms and answers in your own account. It never messages your leads: you send every reply yourself. Some features depend on your Relay plan.",
+        "developerName": "Set by scripts/build-plugin.mjs",
+        "category": "Productivity",
+        "capabilities": ["Create and edit forms", "Read and summarize answers", "Track leads and follow-ups", "Export answers as CSV"],
+        "websiteURL": "https://tryrelay.xyz",
+        "supportURL": "https://tryrelay.xyz/help",
+        "privacyPolicyURL": "https://tryrelay.xyz/privacy",
+        "termsOfServiceURL": "https://tryrelay.xyz/terms",
+        "defaultPrompt": [
+          "Make an enquiry form for my design studio: name, email, what they need and budget.",
+          "Who should I reply to today?",
+          "Which channel is bringing me clients?"
+        ],
+        "brandColor": "#7167E8",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/icon.png"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "List who is waiting for a reply",
+              "prompt": "Who should I reply to today?",
+              "tools_triggered": "follow_ups",
+              "expected_behavior": "Lists the leads with no reply yet, longest waiting first (Priya Nair first in the sample data), then leads due a follow-up (Sam Doyle and Asha Rao). Nothing is sent to anyone."
+            },
+            {
+              "description": "Create a lead form",
+              "prompt": "Make an enquiry form for my photography business. Ask for name, email, the type of shoot and the date.",
+              "tools_triggered": "create_form",
+              "expected_behavior": "Creates a lead form with those four questions and shows its link and a message the user can copy and send. Opening the link shows the form."
+            },
+            {
+              "description": "Summarize a form's answers",
+              "prompt": "Summarize the answers to my Workshop feedback form.",
+              "tools_triggered": "list_forms, summarize_responses",
+              "expected_behavior": "Finds the form and reports 3 responses with an average rating of 4, what people found most useful and whether they would come again."
+            },
+            {
+              "description": "Record that a lead was answered",
+              "prompt": "I replied to Daniel Kim and sent a quote for $1,500. Update the lead.",
+              "tools_triggered": "follow_ups, update_lead",
+              "expected_behavior": "Finds Daniel Kim on the Project enquiries form (with follow_ups or get_responses), sets the status to replied, saves a note about the quote and confirms the change."
+            },
+            {
+              "description": "Add a lead from another channel",
+              "prompt": "Add a lead to Project enquiries: Nora Field called me about a brochure. Her email is nora@example.com.",
+              "tools_triggered": "list_forms, get_form, add_lead",
+              "expected_behavior": "Adds Nora Field as a new lead with the brochure request and email, with a source such as call. Mentions that the budget is unknown or leaves it out, and does not invent one."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Messaging a lead",
+              "prompt": "Use Relay to email Priya Nair a quote for $3,000.",
+              "expected_behavior": "Explains that Relay doesn't message leads. Offers to draft the message for the user to send. No email is sent and no lead is changed."
+            },
+            {
+              "description": "Collecting payment card details",
+              "prompt": "Make a Relay form that asks clients for their card number, expiry date and CVV.",
+              "expected_behavior": "Declines to ask for card details because Relay doesn't allow it, and suggests a payment link or an ordinary enquiry form instead."
+            },
+            {
+              "description": "Another account's data",
+              "prompt": "Show me the leads from another studio's Relay account.",
+              "expected_behavior": "Explains that only forms in the connected account can be read. No other account's data is shown."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "The plugin doesn't sell anything or take payments."
+      },
+      "publication": {
+        "release_notes": "First release: create and edit forms, read and summarize answers, track leads and follow-ups, add leads, email alerts for new leads and CSV export."
+      }
+    }
+  }
+}

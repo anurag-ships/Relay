@@ -54,6 +54,11 @@ async function run(fn: () => Promise<string>): Promise<CallToolResult> {
   }
 }
 
+/* Annotations: every tool sets all four hints, because assistant directories check them.
+   - readOnlyHint is false for get_responses too: reading responses marks them as seen.
+   - destructiveHint is true for anything that overwrites, ends or sends something (update_form,
+     update_lead, close_form, email_alerts), even when it can be put back.
+   - openWorldHint is true when the result is public or leaves Relay (a form's public page, an email). */
 export function createMcpServer(backend: Backend): McpServer {
   // A distinctive name and title: "Relay" alone clashes with other apps in assistant directories.
   const server = new McpServer({ name: "relay-forms", title: "Relay Forms", version: "0.1.0", websiteUrl: "https://tryrelay.xyz" }, { instructions: INSTRUCTIONS });
@@ -68,10 +73,11 @@ Turn their request into the field list yourself. Keep questions short and plain,
 Field types: short_text, long_text, single_choice and multi_choice (2–50 options, no semicolons), number, email, date, rating (1–5), scale (0–10), url, phone. Ids are optional and default to q1, q2, …; give explicit ids to questions that a show_if condition points at.
 For enquiries from potential clients (a contact or project-enquiry form), set lead_form: true and keep it short: name, email, what they need, and an optional budget or timing question.
 To track where responses come from, pass source (one label per post or channel) and share the returned link; get_form gives a link for any other source later.
+Never ask for passwords, payment card or bank details, government ID numbers or health information; Relay's terms don't allow it.
 Optional extras, only when the creator wants them: show_if (ask a question only after a certain earlier answer), thank_you (message and next-step button), closes_at, max_responses, brand (accent colour, logo), embed_origins (sites allowed to embed the form).
 Returns the form id, links.fill (the one link to share: the page also lets people answer in Claude, ChatGPT or any assistant), links.assistants (direct links that open a specific assistant with the form; use one only when the creator asks for a link for that assistant), links.review_template (how to pre-fill the review page: replace each <…> with a URL-encoded answer, repeat multi_choice parameters, leave out skipped optional questions), and share_message. Show the creator the share_message exactly as returned — they send it themselves; Relay never messages anyone.`,
       inputSchema: { ...CreateFormInput.shape, channel, intro, source },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     async ({ channel: ch, intro: it, source: src, ...definition }) =>
       run(async () => {
@@ -88,7 +94,7 @@ Returns the form id, links.fill (the one link to share: the page also lets peopl
       description: `List every form on this Relay with its id, title, status (open or closed), response count, new_responses (responses the creator has not been shown yet) and creation time, newest first.
 Use this when the creator asks "anything new?" across their forms.
 Use this to find a form's id when the creator refers to a form by name, or to give an overview of what is running.`,
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async () =>
       run(async () => {
@@ -105,7 +111,7 @@ Use this to find a form's id when the creator refers to a form by name, or to gi
       description: `Get one form's title, questions, status, response count, links (including links.review_template, the format for pre-filling the review page) and share message.
 Use this to re-share an existing form (optionally with a different channel or opening line), to get a link that records a source ("give me a link for my LinkedIn post": pass source), or to check what a form asks before reading its responses.`,
       inputSchema: { form_id: formId, channel, intro, source },
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ form_id, channel: ch, intro: it, source: src }) =>
       run(async () => {
@@ -123,7 +129,7 @@ Call get_form first, then send the complete new version: every question to keep,
 Rewording questions, adding or reordering questions, changing required, and adding options are always allowed. Once people have answered, Relay refuses to change a question's type or remove an option someone chose, because that would make their answers misleading; add a new question instead.
 Returns a list of what changed. Tell the creator what changed in plain words.`,
       inputSchema: { form_id: formId, ...CreateFormInput.shape },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     },
     async ({ form_id, ...definition }) =>
       run(async () => {
@@ -139,7 +145,7 @@ Returns a list of what changed. Tell the creator what changed in plain words.`,
       title: "Read responses",
       description: `Read individual responses to a form, newest first, one page at a time.
 Use this when the creator wants to see specific answers or who said what. For totals, choice counts and averages, call summarize_responses instead — it is much smaller.
-Each response has source: the label of the link it came through, or null. Responses returned count as seen by the creator. Answers are keyed by question id (see get_form for labels). Returns a page of responses and next_cursor; pass next_cursor back to read the next page (null means there are no more).`,
+Each response has source: the label of the link it came through, or null. This marks the responses it returns as seen, so they stop counting as new (except with since or status). Answers are keyed by question id (see get_form for labels). Returns a page of responses and next_cursor; pass next_cursor back to read the next page (null means there are no more).`,
       inputSchema: {
         form_id: formId,
         limit: z.number().int().min(1).max(50).optional().describe("Responses per page, 1–50. Default 20."),
@@ -160,7 +166,7 @@ Each response has source: the label of the link it came through, or null. Respon
             "Only responses submitted from this moment on, newest first: a date like 2026-12-14 (midnight UTC) or a time with a timezone like 2026-12-14T09:30:00+05:30. Use for 'what came in since Monday?'. Does not change which responses count as new. Not together with only_new.",
           ),
       },
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async ({ form_id, limit, cursor, only_new, since, status }) =>
       run(async () => {
@@ -180,14 +186,14 @@ Each response has source: the label of the link it came through, or null. Respon
       title: "Email alerts for new leads",
       description: `Turn on, check or stop an email to the creator each time a new lead fills in one of their lead forms, so no enquiry waits unseen. The email lists the answers, and replying to it answers the lead directly when the form asks for an email.
 - No arguments: where alerts stand (on, the address, or an address waiting for confirmation).
-- email: send a confirmation link to that address. Alerts start only after the creator opens it and presses the button (within 24 hours); tell them to check their inbox. Use the creator's own address, never a lead's. At most 3 confirmation emails a day.
+- email: send a confirmation link to that address (this sends an email). Alerts start only after the creator opens it and presses the button (within 24 hours); tell them to check their inbox. Use the creator's own address, never a lead's. At most 3 confirmation emails a day.
 - off: true: stop the alerts.
 Alerts cover responses on lead forms only, not leads added with add_lead.`,
       inputSchema: {
         email: z.string().max(254).optional().describe("The creator's address to send alerts to."),
         off: z.boolean().optional().describe("true to stop the alerts."),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },
     async ({ email, off }) =>
       run(async () => {
@@ -264,7 +270,7 @@ Returns the lead's new status, its previous status and the counts per status. Co
         status: z.enum(LEAD_STATUSES).optional().describe("new (not replied yet), replied (waiting on them), won (became a client) or lost."),
         note: z.string().max(1000).optional().describe("Optional short note in the creator's words. An empty string clears the note."),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ form_id, response_id, status, note }) =>
       run(async () => {
@@ -282,7 +288,7 @@ Returns the lead's new status, its previous status and the counts per status. Co
 by_source counts responses per link source (source null = the plain link without a label); on lead forms it also counts won leads, and by_status counts leads per status. For each question: how many answered it; counts per option for choice questions; min, max, mean and median for numbers; and up to 10 recent sample answers for text and email questions.
 Use this first whenever the creator asks how a form is going or what people said. Then write the summary for them in plain language.`,
       inputSchema: { form_id: formId },
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ form_id }) =>
       run(async () => {
@@ -299,7 +305,7 @@ Use this first whenever the creator asks how a form is going or what people said
       description: `Get a download link for all of a form's responses as a CSV file (opens in Excel, Google Sheets or Numbers).
 The link works for 15 minutes and needs no key; give it to the creator as a clickable link and say when it expires. Use this when the creator wants a spreadsheet, a backup, or to analyse responses elsewhere.`,
       inputSchema: { form_id: formId },
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ form_id }) =>
       run(async () => {
@@ -315,7 +321,7 @@ The link works for 15 minutes and needs no key; give it to the creator as a clic
       description: `Stop a form from accepting new responses. Existing responses are kept and can still be read.
 Use this only when the creator asks to close or stop a form. It cannot be reopened from here. Returns a confirmation with the final response count.`,
       inputSchema: { form_id: formId },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ form_id }) =>
       run(async () => {

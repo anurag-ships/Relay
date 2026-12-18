@@ -28,6 +28,8 @@ export interface Config {
   operatorName?: string;
   /** The operator's postal address, shown on the contact page. Payment providers usually ask for one. */
   operatorAddress?: string;
+  /** Token OpenAI gives to prove this domain is ours, served at /.well-known/openai-apps-challenge. */
+  openaiChallenge?: string;
   /** Running on Vercel (set by the platform). */
   onVercel: boolean;
   /** Vercel Web Analytics on public pages (home, use cases, legal). Opt-in, and only on Vercel. */
@@ -81,6 +83,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     operatorName: env.RELAY_OPERATOR_NAME?.trim() || undefined,
     checkoutUrl: env.RELAY_CHECKOUT_URL?.trim() || undefined,
     operatorAddress: env.RELAY_OPERATOR_ADDRESS?.trim() || undefined,
+    openaiChallenge: env.RELAY_OPENAI_CHALLENGE?.trim() || undefined,
     onVercel,
     analytics: onVercel && flag(env.RELAY_ANALYTICS, false),
     smtpUrl: env.RELAY_SMTP_URL?.trim() || undefined,

@@ -16,6 +16,7 @@ import { reportRoutes } from "./routes/report.js";
 import { reviewRoutes } from "./routes/review.js";
 import type { Relay } from "./service.js";
 import { contactPage, errorPage, homePage, notFoundPage, pricingPage, privacyPage, refundsPage, termsPage, useCasePage, useCasesIndexPage } from "./views/pages.js";
+import { helpPage, plansPage } from "./views/help.js";
 import { findUseCase } from "./views/use-cases.js";
 import { SPEC_MD } from "./spec.js";
 import { OG_PNG_BASE64 } from "./views/og-image.js";
@@ -44,7 +45,7 @@ function csp(o: { script: boolean; connect?: boolean; frameAncestors?: string; f
 }
 
 /** Public marketing pages. Only these get analytics: form, review and sign-in URLs can carry answers or codes. */
-const isPublicPage = (path: string) => /^\/(for(\/[a-z0-9-]+)?|terms|privacy|refunds|contact|pricing)?$/.test(path);
+const isPublicPage = (path: string) => /^\/(for(\/[a-z0-9-]+)?|terms|privacy|refunds|contact|pricing|plans|help)?$/.test(path);
 
 /** Vercel Web Analytics: a same-origin script that reports page views to /_vercel/insights (no cookies). */
 const ANALYTICS_TAG = `<script src="/_vercel/insights/script.js" defer></script>`;
@@ -131,6 +132,20 @@ export function createApp(relay: Relay, config: Config) {
       pricingPage({ host: relay.host, baseUrl: relay.baseUrl, monthlyResponses: config.monthlyResponses, contactEmail: config.contactEmail, checkoutUrl: config.checkoutUrl }),
     );
   });
+  // What each plan includes, without prices: the page that messages inside an assistant link to.
+  app.get("/plans", (c) => {
+    if (!config.hosted) return c.html(notFoundPage(relay.host), 404);
+    c.header("Cache-Control", "public, max-age=3600");
+    return c.html(plansPage({ host: relay.host, baseUrl: relay.baseUrl, monthlyResponses: config.monthlyResponses }));
+  });
+  app.get("/help", (c) => {
+    c.header("Cache-Control", "public, max-age=3600");
+    return c.html(helpPage({ host: relay.host, baseUrl: relay.baseUrl, hosted: config.hosted, contactEmail: config.contactEmail }));
+  });
+  // Proves to OpenAI that this domain is ours when listing Relay in ChatGPT's directory. Only the exact token.
+  app.get("/.well-known/openai-apps-challenge", (c) =>
+    config.openaiChallenge ? c.text(config.openaiChallenge, 200, { "Cache-Control": "no-store" }) : c.text("Not found.", 404),
+  );
   const site = {
     host: relay.host,
     baseUrl: relay.baseUrl,

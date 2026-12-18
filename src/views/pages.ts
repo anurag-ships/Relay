@@ -12,7 +12,7 @@ import { faqs, HOME_TITLE, homeJsonLd, OG_IMAGE_PATH, OG_IMAGE_SIZE, SITE_DESCRI
 import { LEAD_USE_CASES, USE_CASES, type UseCase } from "./use-cases.js";
 
 /** Canonical URL and link-preview tags for a public page. */
-const social = (baseUrl: string, path: string) => ({
+export const social = (baseUrl: string, path: string) => ({
   url: `${baseUrl}${path}`,
   image: `${baseUrl}${OG_IMAGE_PATH}`,
   imageWidth: OG_IMAGE_SIZE.width,
@@ -869,7 +869,7 @@ export interface LegalOpts {
   operatorAddress?: string;
 }
 
-const LEGAL_UPDATED = "16 December 2026";
+const LEGAL_UPDATED = "18 December 2026";
 
 /** "Relay (operated by Jane Doe)" when the operator gave a name, else "the operator of this Relay". */
 const operator = (o: LegalOpts) => o.operatorName ?? "the operator of this Relay";
@@ -979,7 +979,7 @@ export const privacyPage = (o: LegalOpts & { analytics?: boolean }) =>
         "Forms, responses and leads are kept until the creator or the operator deletes them. Closing a form stops new responses but keeps existing ones. Turning alerts off removes the alert address. Billing records are kept as long as tax law requires.",
       ]],
       ["Your rights and choices", [
-        "You can ask to see, correct, export or delete the personal data Relay holds about you, and we will answer within 30 days. Creators can also export or delete forms and responses through their assistant or the API. If you answered someone's form, ask its creator first, since they control those answers.",
+        "You can ask to see, correct, export or delete the personal data Relay holds about you, and we will answer within 30 days. Creators can export responses by asking their assistant, and can delete a form with its responses through the API or by asking us. If you answered someone's form, ask its creator first, since they control those answers.",
       ]],
       ["Children", [
         "Relay is meant for businesses and professionals and is not directed at children.",

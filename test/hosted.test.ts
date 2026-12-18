@@ -88,7 +88,7 @@ describe("free monthly limit", () => {
     const list = (await (await app.request("/api/forms", { headers: { Authorization: `Bearer ${a.key}` } })).json()) as { usage: { paused: boolean; notice: string; limit: number } };
     expect(list.usage).toMatchObject({ paused: true, limit: 2 });
     expect(list.usage.notice).toContain("hello@example.com");
-    expect(list.usage.notice).toContain("run your own Relay");
+    expect(list.usage.notice).toContain("/plans");
   });
 
   it("never limits the operator", async () => {

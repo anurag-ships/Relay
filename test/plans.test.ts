@@ -31,9 +31,11 @@ describe("free and Pro plans", () => {
 
     const err = await rejects(relay.createForm(lead("Second enquiry form"), {}, a.id));
     expect(err.status).toBe(402);
-    expect(err.message).toContain("Lead tracking on more than one form is part of Relay Pro ($29 a month).");
+    expect(err.message).toContain("Lead tracking on more than one form isn't included in this account's plan (Free).");
     expect(err.message).toContain('now "Enquiries"');
-    expect(err.message).toContain("https://relay.test/pricing");
+    expect(err.message).toContain("https://relay.test/plans");
+    // Assistant directories don't allow prices, upgrade prompts or links to the page that sells.
+    expect(err.message).not.toMatch(/\$|upgrade|\/pricing/i);
 
     // Turning lead tracking on for a second form is refused the same way.
     const feedback = (await relay.listForms(a.id)).forms.find((f) => f.title === "Feedback")!;
@@ -44,7 +46,7 @@ describe("free and Pro plans", () => {
     const { relay } = hosted();
     const a = await relay.createAccount({ email: "asha@example.com" });
     const form = await relay.createForm(lead("Enquiries"), {}, a.id);
-    expect((await rejects(relay.emailAlerts({ email: "asha@example.com" }, a.id))).message).toContain("Email alerts for new leads is part of Relay Pro");
+    expect((await rejects(relay.emailAlerts({ email: "asha@example.com" }, a.id))).message).toContain("Email alerts for new leads isn't included");
     expect((await rejects(relay.addLead(form.id, { answers: { name: "Ravi" } }, a.id))).status).toBe(402);
     // Reading alert status is fine on Free.
     expect(await relay.emailAlerts({}, a.id)).toBeTruthy();

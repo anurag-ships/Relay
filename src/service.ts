@@ -3,7 +3,7 @@ import { ASSISTANTS } from "./assistants.js";
 import { reviewLinkTemplate } from "./clean.js";
 import { exportFilename, responsesCsv } from "./export.js";
 import type { Mailer } from "./email.js";
-import { FREE_LIMITS, PRICING, PRO_FEATURES, type Plan } from "./plans.js";
+import { FREE_LIMITS, PRO_FEATURES, type Plan } from "./plans.js";
 import { makeQueries, type DB, type ResponseRow } from "./db.js";
 import { notFound, RelayError } from "./errors.js";
 import {
@@ -212,12 +212,13 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
     return account && account.plan !== "free" ? "pro" : "free";
   }
 
-  /** The refusal for a Pro feature on a free account: says what it is, what it costs and where to get it. */
+  /** The refusal for a Pro feature on a free account. Assistants show this, and their directories don't
+      allow prices, upgrade prompts or links to a page that sells, so it only explains and links to /plans. */
   function needsPro(feature: keyof typeof PRO_FEATURES, extra = ""): RelayError {
     const what = PRO_FEATURES[feature];
     return new RelayError(
       402,
-      `${what[0]!.toUpperCase()}${what.slice(1)} is part of Relay Pro ($${PRICING.pro.monthly} a month).${extra} See ${baseUrl}/pricing.`,
+      `${what[0]!.toUpperCase()}${what.slice(1)} isn't included in this account's plan (Free).${extra} What each plan includes: ${baseUrl}/plans`,
     );
   }
 
@@ -228,7 +229,7 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
     if (others.length >= FREE_LIMITS.leadForms) {
       throw needsPro(
         "leadForms",
-        ` Free accounts track leads on ${FREE_LIMITS.leadForms} form (now "${others[0]!.title}"); turn lead_form off there first, or upgrade.`,
+        ` Free accounts track leads on ${FREE_LIMITS.leadForms} form (now "${others[0]!.title}"); to use it on another form, turn lead_form off there first.`,
       );
     }
   }
@@ -244,9 +245,9 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
     }
     const limit = limited ? monthlyLimit : null;
     const paused = limit !== null && used >= limit;
-    const contact = hosting.contactEmail ? ` or email ${hosting.contactEmail} for more` : "";
+    const contact = hosting.contactEmail ? `. Questions: ${hosting.contactEmail}` : "";
     const notice = paused
-      ? `This account reached its free limit of ${limit} responses this month, so its forms are paused until ${iso(next)!.slice(0, 10)}. To keep collecting, run your own Relay (free, no limits: ${baseUrl}/#start)${contact}.`
+      ? `This account reached its free limit of ${limit} responses this month, so its forms are paused until ${iso(next)!.slice(0, 10)}. Nothing already collected is lost. What each plan includes: ${baseUrl}/plans${contact}`
       : limit !== null && used >= Math.floor(limit * 0.8)
         ? `This account has used ${used} of its ${limit} free responses this month. At ${limit}, forms pause until ${iso(next)!.slice(0, 10)}.`
         : undefined;
