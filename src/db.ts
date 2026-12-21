@@ -94,6 +94,17 @@ const SCHEMA = [
     sends_count     INTEGER NOT NULL DEFAULT 0,
     updated_at      INTEGER NOT NULL
   )`,
+  // Signed-in browsers on the website (/app). Only a hash of the cookie is stored. `kf` is the
+  // fingerprint of the account key at sign-in, so a replaced key signs every browser out.
+  `CREATE TABLE IF NOT EXISTS web_sessions (
+    hash       TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    kf         TEXT NOT NULL,
+    csrf       TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS web_sessions_by_account ON web_sessions (account_id)`,
 ];
 
 export interface AlertRow {
@@ -302,6 +313,22 @@ export function makeQueries(db: DB) {
     /** Use a recovery link up: deletes it and returns what it was for, or nothing if it was already used. */
     takeRecovery: (tokenHash: string) =>
       one<{ account_id: string; expires_at: number }>(`DELETE FROM account_recovery WHERE token_hash = ? RETURNING account_id, expires_at`, [tokenHash]),
+
+    /** A new website session. Expired sessions are cleared out at the same time. */
+    insertSession: async (s: { hash: string; accountId: string; kf: string; csrf: string; expiresAt: number; at: number }) => {
+      await run(`DELETE FROM web_sessions WHERE expires_at < ?`, [s.at]);
+      await run(`INSERT INTO web_sessions (hash, account_id, kf, csrf, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)`, [
+        s.hash,
+        s.accountId,
+        s.kf,
+        s.csrf,
+        s.expiresAt,
+        s.at,
+      ]);
+    },
+    getSession: (hash: string) =>
+      one<{ account_id: string; kf: string; csrf: string; expires_at: number }>(`SELECT account_id, kf, csrf, expires_at FROM web_sessions WHERE hash = ?`, [hash]),
+    deleteSession: (hash: string) => run(`DELETE FROM web_sessions WHERE hash = ?`, [hash]),
 
     accountById: (id: string) =>
       one<{ id: string; name: string | null; email: string | null; plan: string; key_hash: string }>(`SELECT id, name, email, plan, key_hash FROM accounts WHERE id = ?`, [id]),

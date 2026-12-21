@@ -14,6 +14,7 @@ import { formRoutes } from "./routes/form.js";
 import { recoverRoutes } from "./routes/recover.js";
 import { reportRoutes } from "./routes/report.js";
 import { reviewRoutes } from "./routes/review.js";
+import { webRoutes } from "./routes/web.js";
 import type { Relay } from "./service.js";
 import { contactPage, errorPage, homePage, notFoundPage, pricingPage, privacyPage, refundsPage, termsPage, useCasePage, useCasesIndexPage } from "./views/pages.js";
 import { helpPage, plansPage } from "./views/help.js";
@@ -84,14 +85,15 @@ export function createApp(relay: Relay, config: Config) {
       "Content-Security-Policy",
       csp({ script: analytics || /^\/(c|f)\//.test(c.req.path), connect: analytics, frameAncestors, formAction }),
     );
-    c.header("Referrer-Policy", "no-referrer");
+    // Signed-in website pages ask for "same-origin" so their form posts carry an Origin header (see routes/web.ts).
+    if (!c.res.headers.get("Referrer-Policy")) c.header("Referrer-Policy", "no-referrer");
     c.header("X-Content-Type-Options", "nosniff");
     // Old browsers ignore frame-ancestors; X-Frame-Options can't list several sites, so send it only when framing is refused.
     if (!frameAncestors) c.header("X-Frame-Options", "DENY");
     c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()");
     c.header("Cross-Origin-Opener-Policy", "same-origin");
     if (config.baseUrl.startsWith("https://")) c.header("Strict-Transport-Security", "max-age=31536000");
-    if (/^\/(f|a|c|api|oauth)\//.test(c.req.path) && !c.req.path.endsWith("/theme.css")) c.header("Cache-Control", "no-store");
+    if (/^\/(f|a|c|api|oauth|app)(\/|$)/.test(c.req.path) && !c.req.path.endsWith("/theme.css")) c.header("Cache-Control", "no-store");
   });
 
   // The home page shows a freshly generated owner key in its setup guide, so it must never be cached.
@@ -192,7 +194,7 @@ export function createApp(relay: Relay, config: Config) {
   // fetcher obeys robots.txt. Search engines are kept out by noindex headers/meta, not by this file.
   app.get("/robots.txt", (c) =>
     c.text(
-      "User-agent: *\nAllow: /a/\nAllow: /f/\nDisallow: /c/\nDisallow: /api/\nDisallow: /mcp\nDisallow: /x/\nDisallow: /oauth/\n\n" +
+      "User-agent: *\nAllow: /a/\nAllow: /f/\nDisallow: /c/\nDisallow: /api/\nDisallow: /mcp\nDisallow: /x/\nDisallow: /oauth/\nDisallow: /app\n\n" +
         `Sitemap: ${relay.baseUrl}/sitemap.xml\n`,
     ),
   );
@@ -206,6 +208,7 @@ export function createApp(relay: Relay, config: Config) {
   app.route("/", reportRoutes(deps));
   app.route("/", recoverRoutes(deps));
   app.route("/", exportRoutes(deps));
+  app.route("/", webRoutes(deps));
   app.route("/", oauthRoutes(deps));
   app.route("/", mcpRoutes(deps));
 

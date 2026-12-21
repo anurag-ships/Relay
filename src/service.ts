@@ -160,7 +160,7 @@ const leadFields = (r: { status: string | null; status_at: number | null; note: 
  * A short way to name a lead: the answer to a name question if there is one, else the email
  * or phone, else the first short answer. Null when nothing fits.
  */
-function whoIs(fields: { id: string; type: string; label: string }[], answers: Answers): string | null {
+export function whoIs(fields: { id: string; type: string; label: string }[], answers: Answers): string | null {
   const text = (f: { id: string }) => (typeof answers[f.id] === "string" ? (answers[f.id] as string) : null);
   const named = fields.find((f) => f.type === "short_text" && /\bname\b/i.test(`${f.id} ${f.label}`) && text(f));
   const contact = fields.find((f) => (f.type === "email" || f.type === "phone") && text(f));
@@ -464,6 +464,16 @@ export function createRelay(db: DB, baseUrl: string, hosting: HostingOptions = {
 
     /** Current key hash of an account, so OAuth tokens die when an account's key changes. */
     accountKeyHash: async (id: string) => (await q.accountById(id))?.key_hash ?? null,
+
+    /** Name and email of an account, for the website. The operator has neither. */
+    async accountInfo(owner: string): Promise<{ id: string; name: string | null; email: string | null }> {
+      if (owner === OPERATOR) return { id: OPERATOR, name: null, email: null };
+      const a = await q.accountById(owner);
+      return { id: owner, name: a?.name ?? null, email: a?.email ?? null };
+    },
+
+    /** Website sign-ins (src/routes/web.ts). */
+    sessionStore: { insert: q.insertSession, get: q.getSession, delete: q.deleteSession },
 
     /** Create the tables if needed. Queries do this lazily; call it to fail fast at startup. */
     ready: () => q.init(),

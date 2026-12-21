@@ -47,14 +47,14 @@ export function validRedirectUri(uri: string): boolean {
  * Fingerprint of an account's current key. Tokens carry it, so a changed key (the operator's
  * RELAY_OWNER_KEY, or an account key) cuts off every token issued under the old one.
  */
-async function currentFingerprint(relay: Relay, ownerKey: string | undefined, account: string): Promise<string | null> {
+export async function currentFingerprint(relay: Relay, ownerKey: string | undefined, account: string): Promise<string | null> {
   if (account === OPERATOR) return ownerKey ? keyFingerprint(ownerKey) : null;
   const hash = await relay.accountKeyHash(account);
   return hash ? keyFingerprint(hash) : null;
 }
 
 /** The account a key belongs to: the operator's owner key, or (hosted mode) an account key. */
-async function accountForKey(relay: Relay, ownerKey: string | undefined, key: string): Promise<string | null> {
+export async function accountForKey(relay: Relay, ownerKey: string | undefined, key: string): Promise<string | null> {
   if (ownerKey && keyMatches(key, ownerKey)) return OPERATOR;
   if (relay.hosted) return (await relay.accountForKey(key))?.id ?? null;
   return null;

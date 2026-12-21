@@ -671,6 +671,7 @@ ${
       <code class="keybox">${o.baseUrl}/mcp</code>
       <p>When Relay's Allow page opens, choose <b>Create a free account</b>. Free includes 1 lead form and ${String(o.hosted.monthlyResponses)} responses a month.</p>
       <p class="fine">You'll be shown an account key once: save it in a password manager. If you lose it, you can get a new one by email.</p>
+      <p class="fine">No assistant, or prefer a browser? <a href="/signup">Create an account on the web</a> and manage your leads there. Already have a key? <a href="/login">Sign in</a>.</p>
       <p class="fine">Need more? <a href="/pricing">See Pro</a>${o.hosted.contactEmail ? h`, email <a href="mailto:${o.hosted.contactEmail}">${o.hosted.contactEmail}</a>,` : ""} or run your own Relay below.</p>
     </div>
   </div>
